@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { comparison, nameplate, type Asset } from "./archive";
-import Portrait from "./Portrait.vue";
 
 const props = defineProps<{ items: Asset[] }>();
 const onlyDifferent = ref(false);
@@ -21,12 +20,8 @@ const rows = computed(() => (onlyDifferent.value ? differences.value : attribute
         <tr>
           <th scope="col">属性</th>
           <th v-for="item in items" :key="item.id" scope="col">
-            <div class="profile">
-              <Portrait :asset="item" />
-              <span
-                >{{ item.name }}<small>{{ item.accountId }} · {{ nameplate(item) }}</small></span
-              >
-            </div>
+            {{ item.name }}
+            <small>{{ item.accountId }} · {{ nameplate(item) }}</small>
           </th>
         </tr>
       </thead>
@@ -42,13 +37,10 @@ const rows = computed(() => (onlyDifferent.value ? differences.value : attribute
 </template>
 
 <style scoped>
-.controls,
-.profile {
+.controls {
   display: flex;
   align-items: center;
   gap: 10px;
-}
-.controls {
   justify-content: space-between;
   margin-bottom: 15px;
   font-size: 14px;
@@ -73,7 +65,7 @@ input {
   max-height: 59dvh;
   min-width: 0;
   overscroll-behavior: contain;
-  border-radius: var(--radius);
+  border-radius: 4px;
   border: 1px solid var(--line);
 }
 table {
@@ -104,7 +96,6 @@ th:first-child {
   width: 100px;
 }
 thead th {
-  --portrait: 48px;
   background: var(--bg);
   color: var(--ink);
   font-weight: 650;
@@ -132,7 +123,7 @@ p {
 }
 .changed th {
   color: var(--ink);
-  background: var(--selected);
+  background: var(--soft);
   font-weight: 600;
 }
 .changed td {
@@ -142,13 +133,6 @@ p {
 @media (max-width: 570px) {
   .controls {
     font-size: 13px;
-  }
-  .profile {
-    display: grid;
-    gap: 5px;
-  }
-  thead th {
-    --portrait: 38px;
   }
   th,
   td {

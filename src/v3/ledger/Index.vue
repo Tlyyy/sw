@@ -2,9 +2,6 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { BookOpenText, ChevronDown, ClipboardList, Clock3, Download, ListFilter, Plus, Search } from "lucide-vue-next";
 import { accountIds, type AccountId } from "../../domain/types";
-import Account from "../Account.vue";
-import Portrait from "../assets/Portrait.vue";
-import { accounts as profiles } from "../accounts";
 import { useBook } from "../context";
 import { accountOf } from "../model";
 import { balanceOf, movementKind, reconcile, type Status } from "./engine";
@@ -79,7 +76,6 @@ const counterparts = computed(() => {
   return peers;
 });
 const accounts = computed(() => (scope.value ? [scope.value] : accountIds));
-const avatar = (id: AccountId) => profiles.find((p) => p.id === id)!.avatar;
 const targetDate = computed(() =>
   tab.value === "overview" ? overview.value?.date : from.value && from.value === to.value ? from.value : undefined,
 );
@@ -97,7 +93,7 @@ function applyFocus(value: string) {
   account.value = accountOf(value) ?? "";
   if (value === "pending") return showEntries({ pending: true });
   clear();
-  showTab(value === "entries" ? "movements" : value === "inventory" ? "history" : "overview");
+  tab.value = value === "entries" ? "movements" : value === "inventory" ? "history" : "overview";
   if (value === "day" || value === "week" || value === "month") overview.value?.pickPeriod(value);
   if (
     /^\d{4}-\d{2}-\d{2}$/.test(value) &&
@@ -251,7 +247,7 @@ function exportCsv() {
       </div>
     </div>
     <div class="ledger-nav">
-      <div class="views tabs" role="group" aria-label="账本视图">
+      <div class="views" role="group" aria-label="账本视图">
         <button
           v-for="(name, key) in tabs"
           :key="key"
@@ -343,9 +339,7 @@ function exportCsv() {
             <b>{{ entry.effectiveDate }}</b>
             <small class="muted">{{ clock(entry.occurredAt) }}</small>
           </time>
-          <span class="record-avatar" :data-id="entry.accountId">
-            <Portrait :asset="avatar(entry.accountId)" />{{ entry.accountId }}
-          </span>
+          <span class="record-id">{{ entry.accountId }}</span>
           <div class="description">
             <div v-for="(leg, i) in entry.legs" :key="i" class="movement-leg">
               <strong :class="{ positive: entry.source === 'income' }">{{
@@ -392,7 +386,7 @@ function exportCsv() {
             </thead>
             <tbody>
               <tr v-for="id in accounts" :key="id">
-                <td><Account :id="id" /></td>
+                <td>{{ id }}</td>
                 <td>{{ fmt(snapshot.accounts[id].silverWan) }}</td>
                 <td>{{ fmt(snapshot.accounts[id].regularEggs) }}</td>
                 <td>{{ fmt(snapshot.accounts[id].dedicatedEggs) }}</td>
@@ -433,27 +427,30 @@ function exportCsv() {
   gap: 10px;
 }
 .ledger-title { gap: 16px; }
-.pending { color: var(--blue); font-size: 13px; gap: 5px; min-height: 30px; padding: 2px 9px; border-radius: var(--radius); background: var(--frost); box-shadow: var(--inset); }
+.pending { color: var(--accent); font-size: 13px; gap: 5px; min-height: 32px; }
 .pending:hover, .text-action:hover { text-decoration: underline; text-underline-offset: 4px; }
 .ledger-nav, .result-head { justify-content: space-between; }
-.views { gap: 4px; }
+.ledger-nav { border-bottom: 1px solid var(--line); }
+.views { gap: 24px; }
 .views button {
-  padding: 7px clamp(14px, 3cqw, 48px);
-  font-size: 16px;
-  font-weight: 600;
+  padding: 10px 0;
+  color: var(--muted);
+  font-size: 14px;
+  border-bottom: 2px solid transparent;
   white-space: nowrap;
 }
-.views button:not(.active) { background: var(--frost); box-shadow: 0 1px 2px var(--border); }
+.views button.active { font-weight: 600; color: var(--accent); border-color: currentColor; }
+.views button:hover { color: var(--ink); }
 .views button:focus-visible { outline-offset: -3px; }
 .ledger-nav select, .filters select { width: auto; }
-.ledger-nav select { box-shadow: var(--inset); }
+.ledger-nav select { margin-bottom: 7px; }
 .records, .ledger-nav select { font-size: 14px; }
 .ledger-nav select, .records select, .records input {
   min-height: 36px;
   padding-block: 6px;
 }
 .records {
-  padding: clamp(14px, 2cqw, 24px);
+  padding: clamp(12px, 1.6cqw, 18px);
   min-width: 0;
 }
 .filters { flex-wrap: wrap; }
@@ -472,10 +469,10 @@ function exportCsv() {
 .unassigned summary, .observation summary { cursor: pointer; }
 .movement, .movement-labels, .observation summary {
   display: grid;
-  grid-template-columns: 112px 100px minmax(0,1fr) 92px 64px;
+  grid-template-columns: 163px 65px minmax(0,1fr) 154px 54px;
   align-items: center;
   gap: 16px;
-  padding: 13px 10px;
+  padding: 7px 10px;
 }
 .movement-labels {
   font-size: 12px;
@@ -483,34 +480,24 @@ function exportCsv() {
   background: var(--wash);
   padding-block: 8px;
 }
-.movement, .observation { background: var(--frost); border-top: 1px solid var(--line); }
+.movement, .observation { border-top: 1px solid var(--line); }
 .movement-labels span:last-child, .undo { justify-self: end; }
-.record-avatar {
-  --portrait: 40px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-weight: 700;
-  color: var(--blue);
-}
-.record-avatar .portrait { border-radius: 5px; border: 1px solid var(--border); }
-.record-avatar[data-id="FC"] :deep(img) { width: 575%; left: -10%; top: -64%; }
-.undo { min-height: 36px; font-size: 13px; }
+.record-id { font-size: 14px; font-weight: 500; }
+.undo { min-height: 32px; font-size: 13px; }
 .undo:hover { color: var(--red); }
-.time, .description, .movement-status { display: grid; gap: 3px; font-size: 13px; }
+.time, .movement-status { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; font-size: 13px; }
 .time b { font-weight: 550; }
 .time small, .description small { font-size: 12px; }
-.description { min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
+.description { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
 .movement-leg { flex-wrap: wrap; gap: 7px; }
-.movement-status { justify-items: start; }
-.status { color: var(--muted); font-weight: 600; }
-.status[data-state="pending"] { color: var(--blue); }
+.status { color: var(--muted); }
+.status[data-state="pending"] { color: var(--ink); font-weight: 550; }
 .status[data-state="settled"] { color: var(--positive); }
 .voided .description { text-decoration: line-through; color: var(--muted); }
-.observation summary { grid-template-columns: 115px minmax(116px,1fr) auto auto; }
+.observation summary { grid-template-columns: 165px minmax(116px,1fr) auto auto; }
 .observation summary::-webkit-details-marker { display: none; }
 .observation[open] summary svg { transform: rotate(180deg); }
-.observation[open] summary, .movement:hover, .observation summary:hover { background: var(--selected); box-shadow: inset 0 0 0 2px var(--select-line); }
+.observation[open] summary, .movement:hover, .observation summary:hover { background: var(--wash); }
 .observation .counts { font-size: 13px; }
 .observation table { min-width: 0; width: 100%; table-layout: fixed; }
 .observation :is(th,td) { text-align: right; white-space: normal; overflow-wrap: anywhere; }
@@ -522,8 +509,7 @@ function exportCsv() {
   .page-head .actions { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; width: 100%; }
   .page-head .actions .btn { padding-inline: 4px; font-size: 13px; gap: 4px; }
   .ledger-nav { gap: 6px; }
-  .views { gap: 3px; flex: 1; }
-  .views button { flex: 1; font-size: 14px; padding-inline: 2px; }
+  .views { gap: 10px; }
   .ledger-nav select { min-width: 0; padding-inline: 6px; }
   .search { flex-basis: 100%; }
   .filters { gap: 8px; }
@@ -533,12 +519,10 @@ function exportCsv() {
   .movement-labels { display: none; }
   .movement, .observation summary { font-size: 13px; gap: 7px; padding: 8px; }
   .movement { grid-template-columns: auto minmax(0,1fr) auto; }
-  .record-avatar { --portrait: 32px; gap: 4px; }
   .movement .time { grid-column: 2; grid-row: 1; }
   .movement .description { grid-column: 1/-1; grid-row: 2; }
   .movement .undo { grid-column: 3; grid-row: 1; min-width: 37px; padding-inline: 9px; }
   .movement-status { grid-column: 1/-1; grid-row: 3; font-size: 12px; }
-  .time, .movement-status { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; }
   .observation summary { grid-template-columns: minmax(0,1fr) auto auto; }
   .observation .counts { grid-column: 1/-1; grid-row: 2; font-size: 12px; }
   .observation :is(th,td) { font-size: 12px; padding: 8px 3px; }
@@ -554,7 +538,7 @@ function exportCsv() {
   .ledger-title { gap: 6px; }
   .records { padding: 9px; }
 }
-@container ledger (max-width: 312px) {
+@container ledger (max-width: 287px) {
   .ledger-nav { flex-wrap: wrap; }
   .views { flex-basis: 100%; }
   .views button { flex: 1; }

@@ -1,10 +1,10 @@
 import type { BeastConfig, BeastCostSummary, Catalog, PetAnalysis, PetAsset, PetView } from "./types";
 
-export const getStat = (rows: Array<[string, string]>, label: string) => rows.find(([name]) => name.includes(label))?.[1] || "";
-export const firstNumber = (value: unknown) => Number(String(value ?? "").match(/\d+/)?.[0] || 0);
-export const currentAptitude = (value: string) => Number(String(value || "").split("/")[0] || 0);
-export const isCountedSkill = (skill: string) => skill !== "空" && !skill.includes("(符)") && !skill.includes("(驭)") && !skill.includes("强化") && !skill.includes("之心") && !skill.startsWith("觉醒");
-export const unique = <T>(items: T[]) => [...new Set(items.filter(Boolean))];
+const getStat = (rows: Array<[string, string]>, label: string) => rows.find(([name]) => name.includes(label))?.[1] || "";
+const firstNumber = (value: unknown) => Number(String(value ?? "").match(/\d+/)?.[0] || 0);
+const currentAptitude = (value: string) => Number(String(value || "").split("/")[0] || 0);
+const isCountedSkill = (skill: string) => skill !== "空" && !skill.includes("(符)") && !skill.includes("(驭)") && !skill.includes("强化") && !skill.includes("之心") && !skill.startsWith("觉醒");
+const unique = <T>(items: T[]) => [...new Set(items.filter(Boolean))];
 
 const beastBaseAptitudes: Record<string, Record<string, number>> = {
   神兽青蛇: { attack: 1500, defense: 1450, stamina: 1450, magic: 1500, speed: 1400 },
@@ -103,17 +103,6 @@ export function buildPetViews(catalog: Catalog): PetView[] {
     row.searchText = [row.accountId, row.name, row.meta, row.heart, row.role.primary, ...row.role.tags, ...row.skills, ...row.panel.flat(), ...row.aptitudes.flat()].filter(Boolean).join(" ").toLowerCase();
   }
   return views;
-}
-
-export function buildRecommendations(rows: PetView[]) {
-  const usable = rows.filter((row) => row.role.primary !== "待打书");
-  const top = (filter: (row: PetView) => boolean, metric: keyof PetView) => [...usable.filter(filter)].sort((a, b) => Number(b[metric]) - Number(a[metric]) || Number(b.talent || 0) - Number(a.talent || 0)).slice(0, 4);
-  return [
-    { key: "magic", title: "法系优先", metric: "灵力", rows: top((row) => ["特殊法", "普通群法", "普通法"].includes(row.role.primary), "spirit") },
-    { key: "physical", title: "物理优先", metric: "攻击", rows: top((row) => ["剑气", "全力单攻", "特殊单攻", "隐攻"].includes(row.role.primary), "attack") },
-    { key: "speed", title: "速度优先", metric: "速度", rows: top((row) => row.role.tags.some((tag) => ["卡速", "千速"].includes(tag)), "speed") },
-    { key: "beast", title: "神兽优先", metric: "天资", rows: top((row) => row.role.tags.includes("神兽"), "talent") },
-  ];
 }
 
 export const beastTotals = (rows: PetView[]) => rows.reduce((totals, row) => {

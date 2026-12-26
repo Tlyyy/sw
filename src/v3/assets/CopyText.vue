@@ -4,18 +4,18 @@ import { Check, Copy } from "lucide-vue-next";
 const props = defineProps<{ text: string }>();
 const body = ref(props.text);
 const input = ref<HTMLTextAreaElement>();
-const copied = ref(false);
-const warning = ref(false);
+const status = ref<"ready" | "copied" | "manual">("ready");
 
 async function copy() {
+  const text = body.value;
   try {
-    await navigator.clipboard.writeText(body.value);
-    copied.value = true;
-    warning.value = false;
+    await navigator.clipboard.writeText(text);
+    if (body.value === text) status.value = "copied";
   } catch {
+    if (body.value !== text) return;
     input.value?.focus();
     input.value?.select();
-    warning.value = true;
+    status.value = "manual";
   }
 }
 </script>
@@ -23,11 +23,11 @@ async function copy() {
 <template>
   <div class="share">
     <p class="muted">可临时调整文案，复制后自行分享。关闭后保留原档案和草稿。</p>
-    <textarea ref="input" v-model="body" aria-label="分享文案" rows="11" @input="copied = false" />
-    <p v-if="warning" role="alert">浏览器未允许自动复制，请手动复制已选文字。</p>
+    <textarea ref="input" v-model="body" aria-label="分享文案" rows="11" @input="status = 'ready'" />
+    <p v-if="status === 'manual'" role="alert">浏览器未允许自动复制，请手动复制已选文字。</p>
     <button type="button" class="btn primary" :disabled="!body" @click="copy">
-      <Check v-if="copied" :size="16" /><Copy v-else :size="16" />
-      {{ copied ? "已复制" : "复制文案" }}
+      <Check v-if="status === 'copied'" :size="16" /><Copy v-else :size="16" />
+      {{ status === "copied" ? "已复制" : "复制文案" }}
     </button>
   </div>
 </template>

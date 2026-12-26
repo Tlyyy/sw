@@ -2,7 +2,6 @@
 import { computed, reactive, ref } from "vue";
 import { formatGemLevel } from "../../domain/gems";
 import { useBook } from "../context";
-import Account from "../Account.vue";
 import Modal from "../Modal.vue";
 import { amount, type plan } from "./engine";
 
@@ -99,7 +98,7 @@ async function save() {
           <span>账号</span><span>7 天所得</span><span>30 天所得</span><span>每周可用</span>
         </div>
         <div v-for="row in accounts" :key="row.id" class="rate">
-          <Account :id="row.id" />
+          <b>{{ row.id }}</b>
           <span v-for="r in [row.short, row.long]" :key="r === row.short ? 7 : 30"
             >{{ r.income === null ? "—" : amount(r.income)
             }}<small v-if="r.days">计 {{ r.days }} 天</small></span
@@ -224,7 +223,7 @@ async function save() {
 .rates[data-mode="7"] .rate > :nth-child(2),
 .rates[data-mode="30"] .rate > :nth-child(3) {
   color: var(--blue);
-  background: var(--selected);
+  background: var(--soft);
 }
 .expected {
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -242,9 +241,7 @@ async function save() {
   .rate > * {
     padding: 7px 4px;
   }
-  .rate .code {
-    gap: 4px;
-  }
+
   .rate small {
     display: block;
     margin: 0;

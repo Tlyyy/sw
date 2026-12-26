@@ -18,7 +18,9 @@ onBeforeUnmount(() => el.value?.close());
     >
       <header>
         <h2>{{ title }}</h2>
-        <button type="button" class="icon-btn" aria-label="关闭" @click="$emit('close')"><X :size="21" /></button>
+        <button type="button" class="icon-btn" aria-label="关闭" @click="$emit('close')">
+          <X :size="21" />
+        </button>
       </header>
       <div class="body"><slot /></div>
       <footer v-if="$slots.footer"><slot name="footer" /></footer>
@@ -27,56 +29,42 @@ onBeforeUnmount(() => el.value?.close());
 </template>
 <style scoped>
 .sheet {
-  border: 3px solid #8cc2ed;
+  color: var(--ink);
+  border: 1px solid var(--border);
+  background: var(--paper);
   padding: 0;
-  color: inherit;
-  background: var(--pet);
-  border-radius: 14px;
+  border-radius: 9px;
   max-height: 90dvh;
-  max-width: calc(100vw - 36px);
-  box-shadow:
-    0 0 0 2px #2867ac,
-    0 0 0 4px #6bbaf2,
-    0 0 0 6px #113466,
-    0 22px 100px #020711a8;
+  max-width: calc(100vw - 28px);
+  box-shadow: 0 12px 56px #17263930;
 }
 .sheet[open] {
   display: flex;
   flex-direction: column;
 }
 .sheet::backdrop {
-  background: #030a16b0;
-  backdrop-filter: blur(6px);
+  background: #111c2a57;
 }
 header,
 footer {
   display: flex;
-  gap: 12px;
   align-items: center;
-  padding: 15px 24px;
+  gap: 10px;
+  padding: 13px 20px;
   flex: none;
 }
 header {
-  background: linear-gradient(#6198d4, #78b3e9 50%, #94c0ef);
-  text-shadow: 0 1px #f4fbff;
-  padding-block: 10px;
-  box-shadow: inset 0 -1px #d5f4ff;
   justify-content: space-between;
   border-bottom: 1px solid var(--line);
-}
-header h2 {
-  color: white;
-  text-shadow: var(--title);
+  padding-block: 9px;
 }
 header .icon-btn {
-  background: var(--frost);
-  color: #214f82;
-  box-shadow: var(--rim);
-  border-radius: 50%;
-  width: 34px;
-  height: 34px;
-  min-height: 34px;
-  border: 1px solid #4888c9;
+  color: var(--muted);
+  width: 32px;
+  height: 32px;
+}
+header .icon-btn:hover {
+  background: var(--wash);
 }
 footer {
   background: var(--pet);
@@ -92,7 +80,7 @@ footer {
 @media (max-width: 760px) {
   .sheet {
     margin: auto 0 0;
-    border-radius: 20px 20px 0 0;
+    border-radius: 10px 10px 0 0;
     max-height: 94dvh;
     width: calc(100% - 8px) !important;
     margin-inline: auto;

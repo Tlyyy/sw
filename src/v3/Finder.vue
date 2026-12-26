@@ -6,7 +6,6 @@ import { buildPetViews } from "../domain/pets";
 import { useBook } from "./context";
 import { currentCatalog } from "./model";
 import { matches, nameplate, searchFields, type Asset } from "./assets/archive";
-import Portrait from "./assets/Portrait.vue";
 import Account from "./Account.vue";
 const emit = defineEmits<{ close: [] }>();
 const { book, go } = useBook();
@@ -61,7 +60,7 @@ watch(query, () => {
         :class="{ current: i === active }"
         @click="pick(item.id)"
       >
-        <Portrait :asset="item" /><span
+        <span
           ><strong>{{ item.name }}</strong
           ><small
             >{{ nameplate(item) }} · {{ "gem" in item ? item.gem.name : item.skillCount + " 技能" }}</small
@@ -106,7 +105,6 @@ watch(query, () => {
   height: min(52dvh, 392px);
   overflow-y: auto;
   overscroll-behavior: contain;
-  --portrait: 40px;
 }
 .results button {
   padding: 10px 12px;

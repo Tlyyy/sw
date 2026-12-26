@@ -2,13 +2,15 @@ import { preview } from "vite";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, open, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { z } from "zod";
 
 const port = Number(process.env.WANXIANG_PORT || 49435);
 const host = "127.0.0.1";
 const origin = "http://" + host + ":" + port;
 const date = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
-const root = resolve(process.env.WANXIANG_ARCHIVES || "D:/codex/Backups/" + date + "_sw_云端账本");
+const backupRoot = fileURLToPath(new URL("../本地资料/备份/", import.meta.url));
+const root = resolve(process.env.WANXIANG_ARCHIVES || resolve(backupRoot, date + "_sw_云端账本"));
 const archive = z
   .object({
     format: z.literal("wanxiang-encrypted"),

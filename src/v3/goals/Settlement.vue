@@ -4,9 +4,6 @@ import { useBook } from "../context";
 import { currentCatalog } from "../model";
 import { formatGemLevel } from "../../domain/gems";
 import Modal from "../Modal.vue";
-import GemIcon from "./GemIcon.vue";
-import Portrait from "../assets/Portrait.vue";
-import Account from "../Account.vue";
 import { amount, gemProgress } from "./engine";
 import { settle, validateActual, type Actual, type Goal } from "./transactions";
 
@@ -61,16 +58,12 @@ async function save() {
     <form id="goal-actual" class="fields" @submit.prevent="save" @input="dirty = true">
       <div class="both summary">
         <template v-if="beast">
-          <Portrait :asset="beast.pet" />
-          <b><Account :id="beast.task.accountId" />{{ beast.label }} · #{{ beast.pet.sourceRecordId }}</b>
+          <b>{{ beast.task.accountId }} · {{ beast.label }} · #{{ beast.pet.sourceRecordId }}</b>
           <span>{{ beast.detail }}{{ beast.spent ? " · 已花 " + amount(beast.spent) + " 万" : "" }}</span>
         </template>
         <template v-if="gem">
-          <Portrait :asset="gem.item" />
           <b
-            ><Account :id="gem.item.accountId" />{{ gem.item.slot }} <GemIcon :name="gem.item.gem.name" />{{
-              gem.item.gem.name
-            }}</b
+            >{{ gem.item.accountId }} · {{ gem.item.name }} · {{ gem.item.slot }} · {{ gem.item.gem.name }}</b
           >
           <span>{{ formatGemLevel(gem.item.gem.level) }} · 距目标还差 {{ amount(gem.gap) }} 颗</span>
         </template>
@@ -174,18 +167,13 @@ async function save() {
 }
 .summary {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: 4px 14px;
-  --portrait: 54px;
-  --gem-size: 20px;
   padding-bottom: 16px;
   border-bottom: 1px solid var(--line);
   color: var(--muted);
 }
-.summary .portrait {
-  grid-row: 1/3;
-}
+
 .summary b,
 .fields label.check {
   display: flex;
@@ -199,13 +187,12 @@ async function save() {
 }
 .fields label.check {
   padding: 10px 12px;
-  border-radius: var(--radius);
+  border-radius: 4px;
   color: var(--ink);
   background: var(--wash);
 }
 .fields label.check:has(input:checked) {
-  background: var(--selected);
-  box-shadow: inset 0 0 0 2px var(--select-line);
+  background: var(--soft);
 }
 .check input {
   flex: none;
@@ -219,7 +206,7 @@ async function save() {
   font-weight: 600;
   gap: 3px;
   color: var(--blue);
-  border-radius: var(--radius);
+  border-radius: 4px;
   padding: 10px 12px;
 }
 .preview small {
@@ -246,7 +233,6 @@ async function save() {
   }
   .summary {
     gap: 6px 10px;
-    --portrait: 44px;
   }
   .summary b {
     font-size: 15px;

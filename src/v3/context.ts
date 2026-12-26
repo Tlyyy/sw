@@ -14,7 +14,7 @@ interface Context {
   voidEntry: (id: string) => void;
   toast: (message: string) => void;
 }
-export const contextKey: InjectionKey<Context> = Symbol("万象册");
+export const contextKey: InjectionKey<Context> = Symbol("日常台账");
 export function useBook() {
   const context = inject(contextKey);
   if (!context) throw new Error("未打开账本");

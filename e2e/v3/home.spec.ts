@@ -35,6 +35,12 @@ test("首页可切换库存与档案、按两次盘点间隔核算并键盘检�
   await page.getByRole("button", { name: "库存", exact: true }).click();
   await expect(page.getByRole("heading", { name: "账号概况" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  const date = page.getByLabel("查看盘点日期");
+  await date.selectOption("2026-07-21");
+  await expect(box.locator("tfoot .balance")).toHaveText("500");
+  await expect(box.locator("tfoot .income")).toHaveText("—");
+  await page.getByRole("button", { name: "回到最近" }).click();
+  await expect(box.locator("tfoot .balance")).toHaveText("510");
   await page.keyboard.press("Control+k");
   const input = page.getByLabel("查找账号、宠物、技能或装备");
   await expect(input).toBeFocused();
@@ -46,33 +52,26 @@ test("首页可切换库存与档案、按两次盘点间隔核算并键盘检�
 });
 test("档案数量可直接进入对应分类", async ({ page }) => {
   await page.goto("/#/");
-  await page.locator(".initial .supplies button").filter({ hasText: "装备" }).click();
+  await page.getByRole("button", { name: "档案", exact: true }).click();
+  await page.locator(".archive .supplies button").filter({ hasText: "装备" }).click();
   await expect(page.getByRole("heading", { name: "资产档案" })).toBeVisible();
   await expect(page.locator(".archive")).toContainText("太阳石");
 });
 
-test("角色窗口切换账号后，记账、养成和装备都指向当前角色", async ({ page }) => {
+test("表格切换账号后，记账、养成和装备都指向当前角色", async ({ page }) => {
   await page.goto("/#/");
   const home = page.getByRole("navigation").getByText("首页", { exact: true });
-  const role = page.getByRole("region", { name: "角色窗口" });
+  await expect(page.locator("img")).toHaveCount(0);
+  await expect(page.getByRole("table").first().locator("tbody tr")).toHaveCount(5);
+  await page.getByRole("button", { name: "LG2 详情", exact: true }).click();
+  const role = page.getByRole("region", { name: "账号档案" });
   const selected = role.getByRole("button", { name: "切换到 LG2" });
   await selected.click();
   await role.getByRole("button", { name: "小马", exact: true }).click();
   await expect(role.locator(".feature")).toContainText("神兽龙马");
-  await expect(role.locator(".pet-skills .skill")).toHaveCount(12);
-  const gearSlots = role.getByRole("button", { name: /^切换至/ });
-  await expect(gearSlots).toHaveCount(6);
-  const switchGear = role.getByRole("button", { name: "切换至鞋子" });
-  await switchGear.click();
-  await expect(switchGear).toHaveAttribute("aria-current", "true");
+  await expect(role.locator("img")).toHaveCount(0);
+  await expect(role.locator(".equipment button")).toHaveCount(6);
   await expect(role.getByRole("button", { name: /^鞋子 .* 装备档案/ })).toBeVisible();
-  await role.getByRole("button", { name: "切换至武器" }).click();
-  const petImage = role.locator(".character .source-panel img");
-  const panelUrl = await petImage.getAttribute("src");
-  await role.getByRole("button", { name: "查看宠物详情" }).click();
-  await expect(petImage).not.toHaveAttribute("src", panelUrl!);
-  await role.getByRole("button", { name: "返回宠物面板" }).click();
-  await expect(petImage).toHaveAttribute("src", panelUrl!);
   await page.getByRole("button", { name: "记一笔" }).click();
   await expect(page.getByLabel("所属账号")).toHaveValue("LG2");
   await page.getByRole("button", { name: "取消" }).click();
@@ -81,7 +80,7 @@ test("角色窗口切换账号后，记账、养成和装备都指向当前角�
     page.getByRole("group", { name: "查看账号" }).getByRole("button", { name: "LG2" }),
   ).toHaveAttribute("aria-pressed", "true");
   await expect(
-    page.getByRole("group", { name: "选择神兽" }).getByRole("button", { name: /神兽龙马/ }),
+    page.getByRole("table", { name: "神兽毕业明细" }).getByRole("button", { name: /^神兽龙马 / }),
   ).toHaveAttribute("aria-pressed", "true");
   await home.click();
   await expect(selected).toHaveAttribute("aria-pressed", "true");

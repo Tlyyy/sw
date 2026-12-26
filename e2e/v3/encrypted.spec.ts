@@ -22,7 +22,11 @@ async function fixture(payload: unknown) {
     capability: await deriveCapability(key),
   });
   const body = { format: "wanxiang-encrypted", version: 1, kind: "v3", record: { ...record, ...encrypted } };
-  return { name: "合成加密备份.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(body)) };
+  return {
+    name: "合成加密备份.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(body)),
+  };
 }
 
 async function download(page: Page, name: string) {
@@ -35,10 +39,8 @@ async function download(page: Page, name: string) {
 test("加密备份可断网恢复，重试和退出均清空密码，确认后保留旧版本", async ({ page, context, browserName }) => {
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   await page.goto("/#/");
-  await expect(page.locator(".portraits img")).toHaveCount(15);
-  const portraitUrls = new Set(await page.locator(".portraits img").evaluateAll((images) =>
-    images.map((image) => (image as HTMLImageElement).src),
-  ));
+  await expect(page.getByRole("heading", { name: "库存总览" })).toBeVisible();
+  await expect(page.locator("img")).toHaveCount(0);
   await button("数据与备份").click();
   const original = await download(page, "导出账本");
   const file = await fixture(original);
@@ -50,16 +52,12 @@ test("加密备份可断网恢复，重试和退出均清空密码，确认后�
   await expect(page.getByRole("dialog")).toContainText("本机版本 1");
 
   const requests: string[] = [];
-  let rerender = false;
   page.on("request", (request) => {
-    // Restoring the empty book brings back the initial roster. Some engines
-    // re-request its static images when offline. Decryption must not do so.
-    if (rerender && request.method() === "GET" && request.resourceType() === "image"
-      && portraitUrls.has(request.url())) return;
     if (/^https?:/.test(request.url())) requests.push(request.url());
   });
   // WebKit's offline emulation also rejects local File.text() blob reads.
-  if (browserName === "webkit") await context.route(/^https?:/, (route) => route.abort("internetdisconnected"));
+  if (browserName === "webkit")
+    await context.route(/^https?:/, (route) => route.abort("internetdisconnected"));
   else await context.setOffline(true);
   const upload = page.locator("input[type=file]");
   const input = page.getByLabel("备份原密码");
@@ -84,7 +82,6 @@ test("加密备份可断网恢复，重试和退出均清空密码，确认后�
   await button("解密并预览").click();
   await expect(page.getByRole("dialog", { name: "核对导入内容" })).toBeVisible();
   expect(requests).toEqual([]);
-  rerender = true;
   await button("导入并保留原版本").click();
   await button("数据与备份").click();
   await expect(page.getByRole("dialog")).toContainText("本机版本 2");

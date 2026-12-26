@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { ChevronRight } from "lucide-vue-next";
 import type { AccountId } from "../../domain/types";
 import { report, shiftDay, weeklyComparison, type Ledger, type Metric } from "./engine";
@@ -17,6 +17,9 @@ defineEmits<{ pick: [date: string] }>();
 const span = ref(7);
 const hover = ref("");
 const cursor = ref("");
+watch([() => props.end, span], () => {
+  hover.value = cursor.value = "";
+});
 const observed = computed(() => new Set(props.ledger.snapshots.map((s) => s.effectiveDate)));
 const activeDate = computed(() =>
   data.value.some((point) => point.date === cursor.value) ? cursor.value : props.end,
@@ -60,6 +63,7 @@ const zero = computed(() => size(min.value));
 const midpoint = computed(() => Number(((max.value + min.value) / 2).toFixed(4)));
 const showMidpoint = computed(() => Math.abs(midpoint.value) > (max.value - min.value) * 0.15);
 const unit = computed(() => metrics[props.metric].unit);
+const incomeLabel = computed(() => props.metric === "equivalent" ? "估算所得" : "所得");
 const comparison = computed(() =>
   weeklyComparison(props.ledger, props.end, props.account, props.metric, props.price),
 );
@@ -69,18 +73,18 @@ function tip(item: (typeof data.value)[number]) {
       ? item.gap
         ? "跨日未拆分"
         : "暂无所得数据"
-      : "所得 " + fmt(item.income, true) + " " + unit.value;
+      : incomeLabel.value + " " + fmt(item.income, true) + " " + unit.value;
   return shortDay(item.date) + "　" + income + "　支出 " + fmt(item.expense) + " " + unit.value;
 }
 </script>
 
 <template>
-  <section class="panel trend" @mouseleave="hover = ''">
+  <section class="panel trend-chart" @mouseleave="hover = ''">
     <div class="trend-head">
       <h2>
         每日趋势<small v-if="asOf" class="as-of">截至 {{ shortDay(end) }}</small>
       </h2>
-      <div class="tabs" aria-label="趋势天数">
+      <div class="tabs" role="group" aria-label="趋势天数">
         <button
           v-for="n in [7, 30]"
           :key="n"
@@ -93,7 +97,7 @@ function tip(item: (typeof data.value)[number]) {
       </div>
     </div>
     <div v-if="hasData || comparison.average !== null" class="legend muted">
-      <span v-if="hasData"><i />{{ metric === "equivalent" ? "估算所得" : "所得" }}</span>
+      <span v-if="hasData"><i />{{ incomeLabel }}</span>
       <span v-if="hasData"><i class="spend" />支出</span>
       <span v-if="comparison.average !== null" class="average">
         近 7 天日均 <b>{{ fmt(comparison.average) }} {{ unit }}</b>
@@ -173,14 +177,14 @@ function tip(item: (typeof data.value)[number]) {
 </template>
 
 <style scoped>
-.trend {
-  --income-bar: var(--fill);
-  --expense-bar: linear-gradient(var(--track), var(--blue));
+.trend-chart {
+  --income-bar: var(--accent);
+  --expense-bar: var(--muted);
   container: trend / inline-size;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
   color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
@@ -194,18 +198,19 @@ function tip(item: (typeof data.value)[number]) {
 .as-of { font-weight: 400; font-family: inherit; font-size: 12px; color: var(--muted); }
 .trend-head .tabs { padding: 3px; }
 .trend-head .tabs button { font-size: 12px; line-height: 1.4; padding: 6px 10px; }
+.trend-head .tabs button.active { box-shadow: none; }
 .legend { flex-wrap: wrap; gap: 6px 14px; font-size: 12px; }
-.legend i { width: 12px; height: 12px; border-radius: 3px; background: var(--income-bar); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 35%, transparent); }
+.legend i { width: 12px; height: 12px; border-radius: 3px; background: var(--income-bar); }
 .legend .average { margin-left: auto; flex-wrap: wrap; gap: 4px; }
 .average > b { color: var(--ink); font-weight: 650; }
 .chart {
   display: flex;
   flex: 1;
-  min-height: 180px;
-  background: var(--frost);
-  padding: 15px 12px 32px;
-  border-radius: var(--radius);
-  box-shadow: var(--inset);
+  min-height: 142px;
+  background: var(--paper);
+  padding: 8px 2px 25px;
+  border-radius: 4px;
+
   gap: 10px;
   color: var(--muted);
 }
@@ -241,21 +246,22 @@ function tip(item: (typeof data.value)[number]) {
   padding: 0;
   background: transparent;
 }
-.column:is(:hover, :focus-visible, .inspecting) { background: var(--selected); box-shadow: inset 0 0 0 2px var(--select-line); }
+.column:is(:hover, :focus-visible, .inspecting) { background: var(--soft); }
 .column.inspecting small { color: var(--blue); font-weight: 650; }
 .column:focus-visible { z-index: 1; outline: 2px solid var(--blue); outline-offset: 0; }
 .column i {
   position: absolute;
   display: block;
-  width: min(34%, 25px);
+  width: min(28%, 15px);
   min-height: 2px;
   background: var(--income-bar);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 35%, transparent), inset 0 2px 1px color-mix(in srgb, white 40%, transparent);
-  border-radius: 5px 5px 0 0;
+
+  border-radius: 2px 2px 0 0;
 }
 .column .income { right: 53%; }
 .column .below { border-radius: 0 0 3px 3px; background: var(--red); }
-.column .spend, .legend .spend { left: 53%; background: var(--expense-bar); }
+.column .spend { left: 53%; }
+.column .spend, .legend .spend { background: var(--expense-bar); }
 .column small {
   position: absolute;
   top: calc(100% + 7px);
@@ -263,9 +269,8 @@ function tip(item: (typeof data.value)[number]) {
   transform: translateX(-50%);
   color: var(--muted);
 }
-.column:last-child small { left: auto; right: 0; transform: none; }
+.compact .column:last-child small { left: auto; right: 0; transform: none; }
 .compact .column:first-of-type small { left: 0; transform: none; }
-.bars:not(.compact) .column:last-child small { right: 50%; transform: translateX(50%); }
 .detail {
   justify-content: space-between;
   color: var(--ink);
@@ -289,10 +294,10 @@ function tip(item: (typeof data.value)[number]) {
 .observations {
   display: grid;
   grid-template-columns: repeat(7, minmax(0,1fr));
-  padding: 4px;
-  background: var(--line);
-  box-shadow: var(--inset);
-  border-radius: var(--radius);
+  padding: 0;
+  border-block: 1px solid var(--line);
+
+  border-radius: 4px;
   gap: 3px;
 }
 .observations button {
@@ -301,17 +306,17 @@ function tip(item: (typeof data.value)[number]) {
   gap: 7px;
   min-height: 44px;
   padding: 10px 0;
-  border-radius: 5px;
-  background: var(--frost);
-  box-shadow: inset 0 1px var(--wash), 0 1px var(--border);
+  border-radius: 0;
+  background: var(--paper);
+
 }
-.observations span { font-size: 16px; font-weight: 600; }
+.observations span { font-size: 14px; font-weight: 500; }
 .observations.compact { grid-template-columns: repeat(10, minmax(0,1fr)); }
-.compact button { padding: 4px 0; gap: 3px; }
-.compact span { font-size: 13px; }
+.observations.compact button { padding: 4px 0; gap: 3px; }
+.observations.compact span { font-size: 13px; }
 .observations i { width: 6px; height: 6px; border: 1px solid var(--muted); border-radius: 50%; }
 .recorded i { background: var(--positive); border-color: var(--positive); }
-.observations button:is(.last,:hover,:focus-visible) { color: var(--blue); background: var(--selected); box-shadow: inset 0 0 0 2px var(--select-line); }
+.observations button:is(.last,:hover,:focus-visible) { color: var(--blue); background: var(--soft); }
 .no-trend small { font-size: 12px; }
 @container trend (max-width: 390px) {
   .chart { padding-inline: 8px; }

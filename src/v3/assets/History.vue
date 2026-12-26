@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { ExternalLink } from "lucide-vue-next";
+import type { EvidenceSource } from "../../domain/types";
 import { publicAsset } from "../../utils/publicAsset";
 import { useBook } from "../context";
 import AssetFacts from "./AssetFacts.vue";
 import { historyOf, imagesOf, oldGem, originalOf, type Asset } from "./archive";
 
+defineEmits<{ preview: [shot: EvidenceSource] }>();
 const props = defineProps<{ asset: Asset }>();
 const { book } = useBook();
 const history = computed(() => historyOf(props.asset, book.value.changes, book.value.entries));
@@ -40,12 +41,11 @@ const original = computed(() => originalOf(props.asset));
         v-for="shot in imagesOf(original)"
         :key="shot.id"
         :href="publicAsset(shot.sourcePath)"
-        target="_blank"
-        rel="noopener"
+        @click.prevent="$emit('preview', shot)"
       >
-        <img :src="publicAsset(shot.sourcePath)" :alt="shot.file" loading="lazy" />
-        <span>{{ shot.capturedAt }} <ExternalLink :size="14" /></span>
-        <small v-if="oldGem(shot)">{{ oldGem(shot) }}</small>
+        <time>{{ shot.capturedAt }}</time>
+        <small>{{ oldGem(shot) || shot.file }}</small>
+        <span>预览</span>
       </a>
     </div>
   </div>
@@ -77,7 +77,7 @@ li::before {
   left: -5px;
   top: 5px;
   border-radius: 50%;
-  background: var(--label);
+  background: var(--border);
   width: 9px;
   height: 9px;
 }
@@ -107,34 +107,37 @@ summary {
   font-weight: 600;
 }
 .photos {
-  display: grid;
-  margin-top: 12px;
-  gap: 16px;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 10px;
+  border-top: 1px solid var(--line);
 }
-a {
+.photos a {
   display: grid;
-  gap: 6px;
+  align-items: center;
+  grid-template-columns: auto 1fr auto;
+  gap: 14px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
   font-size: 13px;
-  color: var(--blue);
   text-decoration: none;
 }
-a img {
-  width: 100%;
-  border-radius: 9px;
-}
-a span {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+time {
+  color: var(--ink);
 }
 small {
-  color: var(--muted);
   font-size: 13px;
+  color: var(--muted);
 }
-@media (max-width: 560px) {
-  .photos {
-    grid-template-columns: minmax(0, 1fr);
+.photos span {
+  color: var(--accent);
+}
+@media (max-width: 500px) {
+  .photos a {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 8px;
+  }
+  .photos span {
+    grid-column: 2;
+    grid-row: 1 / span 2;
   }
 }
 </style>

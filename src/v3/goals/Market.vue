@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { ImagePlus } from "lucide-vue-next";
-import GemIcon from "./GemIcon.vue";
 import { publicAsset } from "../../utils/publicAsset";
 import { catalog } from "../../data/catalog";
 import { shanghai } from "../model";
@@ -33,6 +32,7 @@ function comparePrice(item: GemMarketItem) {
 const fileInput = ref<HTMLInputElement>();
 const scan = ref<GemMarketOcrResult[]>([]);
 const preview = ref("");
+const showImage = ref(false);
 const progress = ref("");
 const error = ref("");
 const busy = ref(false);
@@ -57,6 +57,7 @@ async function read(file?: File) {
     return;
   }
   if (preview.value) URL.revokeObjectURL(preview.value);
+  showImage.value = false;
   preview.value = URL.createObjectURL(file);
   progress.value = "正在读取截图";
   error.value = "";
@@ -94,6 +95,7 @@ function reset(useBaseline: boolean) {
   error.value = "";
   if (preview.value) URL.revokeObjectURL(preview.value);
   preview.value = "";
+  showImage.value = false;
   items.value = (useBaseline ? baseline.items : props.market).map(({ name, price }) => ({ name, price }));
 }
 async function save() {
@@ -116,8 +118,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Modal title="宝石行情" :width="780" @close="!busy && emit('close')">
-    <div class="market">
+  <Modal title="宝石行情" :width="showImage ? 780 : 600" @close="!busy && emit('close')">
+    <div class="market" :class="{ hiddenPreview: !showImage }">
       <div class="scan">
         <input ref="fileInput" type="file" accept="image/png,image/jpeg,image/webp" hidden @change="choose" />
         <button
@@ -133,7 +135,15 @@ onBeforeUnmount(() => {
             <small>保留表头和六行价格，本机识别</small>
           </span>
         </button>
-        <figure :class="{ example: !preview }">
+        <button
+          type="button"
+          class="btn small reveal"
+          :aria-expanded="showImage"
+          @click="showImage = !showImage"
+        >
+          {{ showImage ? "收起截图" : preview ? "查看本次截图" : "查看基准截图" }}
+        </button>
+        <figure v-if="showImage">
           <figcaption>{{ preview ? "本次上传" : "基准截图 · " + baseline.sourceDate }}</figcaption>
           <img
             :src="preview || publicAsset(baseline.sourceImage)"
@@ -161,7 +171,6 @@ onBeforeUnmount(() => {
           :class="{ changed: row.price !== market[i]?.price }"
         >
           <span class="name">
-            <GemIcon :name="row.name" />
             <b>{{ row.name }}</b>
             <small v-if="scan[i] && scan[i].level !== 'high'" class="negative">请核对</small>
             <small v-if="comparison.days >= 2" class="comparison">{{ comparePrice(row) }}</small>
@@ -217,6 +226,26 @@ onBeforeUnmount(() => {
 .market > details {
   grid-column: 1/-1;
 }
+.market.hiddenPreview {
+  grid-template-columns: minmax(0, 1fr);
+}
+.hiddenPreview .scan {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  padding: 0;
+  border: 0;
+}
+.hiddenPreview .reveal {
+  margin: 0;
+}
+.hiddenPreview .scan > div {
+  grid-column: 1/-1;
+}
+.hiddenPreview .upload {
+  padding: 8px;
+}
 .scan {
   padding-right: 22px;
   border-right: 1px solid var(--line);
@@ -233,17 +262,20 @@ onBeforeUnmount(() => {
   width: 100%;
   padding: 14px 8px;
   border: 1px dashed color-mix(in srgb, var(--muted) 60%, transparent);
-  border-radius: var(--radius);
+  border-radius: 4px;
   color: var(--blue);
   justify-content: center;
   text-align: left;
 }
 .upload:hover {
-  border-color: var(--select-line);
-  background: var(--selected);
+  border-color: var(--accent);
+  background: var(--soft);
 }
 .upload small {
   font-size: 12px;
+}
+.reveal {
+  margin-top: 10px;
 }
 figure {
   display: grid;
@@ -259,7 +291,7 @@ figure img {
   max-width: 100%;
   max-height: 290px;
   object-fit: contain;
-  border-radius: calc(var(--radius) / 2);
+  border-radius: 4px;
 }
 .scan p {
   margin: 12px 0;
@@ -318,8 +350,8 @@ label.price {
   font-weight: 600;
 }
 .changed input {
-  border-color: var(--select-line);
-  background: var(--selected);
+  border-color: var(--accent);
+  background: var(--soft);
   color: var(--ink);
 }
 .quotes > small {
@@ -351,9 +383,7 @@ label.price {
     text-align: center;
     padding-block: 9px;
   }
-  .example {
-    display: none;
-  }
+
   figure {
     margin-top: 12px;
   }

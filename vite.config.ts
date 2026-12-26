@@ -32,5 +32,8 @@ export default defineConfig({
   },
   server: {
     port: 4173,
+    // Keep Vite's default exclusions and block project-local archives.
+    fs: { deny: [".env", ".env.*", "*.{crt,pem}", "**/.git/**", "**/本地资料/**"] },
+    watch: { ignored: ["**/本地资料/**"] },
   },
 });

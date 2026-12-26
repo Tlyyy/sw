@@ -74,7 +74,7 @@ export function downloadCsv(name: string, rows: CsvRow[]) {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
-  anchor.download = "万象册-" + name + ".csv";
+  anchor.download = "日常台账-" + name + ".csv";
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();

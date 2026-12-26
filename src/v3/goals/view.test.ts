@@ -33,6 +33,23 @@ async function render(view: Component, props: Record<string, unknown>, focus = "
 }
 
 describe("养成入口", () => {
+  it("计划、行情、预算与记录表单均不默认渲染游戏图片", async () => {
+    const current = page.accounts[0];
+    const views = await Promise.all([
+      render(Index, {}),
+      render(Index, {}, current.items[1].item.id),
+      render(Index, {}, "upgrade|" + current.items[1].item.id),
+      render(Budget, { page }),
+      render(Market, { market: page.market }),
+      render(Settlement, { goal: current.beasts[0].pending[0] }),
+    ]);
+    expect(views.join("")).not.toContain("<img");
+    expect(views[0]).toContain("神兽毕业明细");
+    expect(views[1]).toContain("宝石镶嵌明细");
+    expect(views[1]).not.toContain("记录宝石镶嵌");
+    expect(views[2]).toContain("记录宝石镶嵌");
+    expect(views[4]).toContain("查看基准截图");
+  });
   it("从首页进入指定账号或宝石目标时展示对应明细", async () => {
     expect(await render(Index, {}, "LG2")).toContain("LG2 操作记录");
     const html = await render(Index, {}, "14");
@@ -44,6 +61,8 @@ describe("养成入口", () => {
     expect(await render(Market, { market: page.market })).toContain("银币 / 颗");
     expect(await render(Budget, { page })).toContain("周预算");
     expect(await render(Settlement, { goal: page.accounts[0].items[0] })).toContain("本次镶嵌");
-    expect(await render(Settlement, { goal: page.accounts[0].beasts[0].pending[0] })).toContain("记录神兽养成");
+    expect(await render(Settlement, { goal: page.accounts[0].beasts[0].pending[0] })).toContain(
+      "记录神兽养成",
+    );
   });
 });

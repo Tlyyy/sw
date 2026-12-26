@@ -14,3 +14,4 @@ test-results/
 playwright-report/
 *.tsbuildinfo
 .codex-tmp/
+/本地资料/

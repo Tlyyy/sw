@@ -20,7 +20,7 @@ function open(name: string) {
     };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
-    request.onblocked = () => reject(new Error("请关闭其他正在升级的万象册窗口"));
+    request.onblocked = () => reject(new Error("请关闭其他正在升级的日常台账窗口"));
   });
 }
 function query<T>(q: IDBRequest<T>) {

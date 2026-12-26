@@ -7,9 +7,6 @@ import { useBook } from "./context";
 import { stamp } from "./model";
 import { clock } from "./ledger/display";
 import { latest } from "./ledger/engine";
-import Account from "./Account.vue";
-import Portrait from "./assets/Portrait.vue";
-import { accounts } from "./accounts";
 import Modal from "./Modal.vue";
 
 const props = defineProps<{ mode: "inventory" | "record"; date: string; account?: AccountId }>();
@@ -182,6 +179,7 @@ function select(e: Event) {
           :key="key"
           type="button"
           :class="{ active: type === key }"
+          :aria-pressed="type === key"
           @click="type = key"
         >
           {{ name }}
@@ -234,8 +232,8 @@ function select(e: Event) {
         <div class="row header">
           <span>账号</span><span v-for="[key, label] in fields" :key="key">{{ label }}</span>
         </div>
-        <div v-for="{ id, avatar } in accounts" :key="id" class="row">
-          <span class="role"><Portrait :asset="avatar" /><Account :id="id" /></span>
+        <div v-for="id in accountIds" :key="id" class="row">
+          <span class="role">{{ id }}</span>
           <label v-for="[key, label] in fields" :key="key"
             ><span>{{ label }}</span>
             <input
@@ -284,7 +282,7 @@ function select(e: Event) {
               required
           /></label>
         </div>
-        <label>用途或备注<input v-model="note" maxlength="120" placeholder="如打书、购买材料" /></label>
+        <label>用途或备注<input v-model="note" maxlength="120" placeholder="填写本次收支用途" /></label>
         <small class="muted">{{
           {
             income: "收入只作标记，盘点时不会再加一次。",
@@ -340,10 +338,10 @@ small {
 }
 .row {
   display: grid;
-  grid-template-columns: 105px repeat(4, minmax(0, 1fr));
+  grid-template-columns: 62px repeat(4, minmax(0, 1fr));
   align-items: center;
   gap: 12px;
-  padding: 9px 0;
+  padding: 6px 10px;
 }
 .row label span {
   display: none;
@@ -355,7 +353,7 @@ small {
 .sum {
   margin-right: auto;
   font-size: 16px;
-  color: var(--gold);
+  color: var(--ink);
 }
 .negative {
   flex: 1;
@@ -363,44 +361,16 @@ small {
 }
 .tabs button {
   flex: 1;
-}
-.role {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  --portrait: 33px;
-}
-.role .portrait {
-  box-shadow:
-    0 0 0 1px var(--border),
-    0 0 0 2px #effbff;
-}
-.role .code {
-  gap: 0;
-}
-.role .code:before {
-  display: none;
-}
-.inventory {
-  display: grid;
-  gap: 5px;
-}
-.row {
-  padding: 6px 10px;
-  border-radius: 7px;
-}
-.row:not(.header) {
-  background: color-mix(in srgb, var(--wash) 53%, transparent);
-  box-shadow:
-    inset 0 1px #f3fbff90,
-    0 1px var(--line);
-}
-.row:not(.header):focus-within {
-  background: var(--selected);
-}
-.tabs button {
   font-weight: 600;
 }
+.tabs button.active { box-shadow: none; }
+.role { color: var(--ink); font-size: 14px; font-weight: 600; }
+.inventory { border: 1px solid var(--line); border-radius: 4px; }
+.inventory input { text-align: right; font-variant-numeric: tabular-nums; }
+.row.header { background: var(--wash); }
+.row.header span:not(:first-child) { text-align: right; padding-right: 10px; }
+.row:not(.header) { border-top: 1px solid var(--line); }
+.row:not(.header):focus-within { background: var(--soft); }
 @media (max-width: 660px) {
   .row {
     grid-template-columns: repeat(2, minmax(0, 1fr));

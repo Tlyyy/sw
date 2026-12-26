@@ -55,7 +55,7 @@ async function guard(callback: () => Promise<void>) {
 function saveFile(raw: string, name: string) {
   const url = URL.createObjectURL(new Blob([raw], { type: "application/json;charset=utf-8" }));
   const link = document.createElement("a");
-  link.download = "万象册-" + name + "-" + new Date().toISOString().replace(/[:.]/g, "-") + ".json";
+  link.download = "日常台账-" + name + "-" + new Date().toISOString().replace(/[:.]/g, "-") + ".json";
   link.href = url;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 30000);

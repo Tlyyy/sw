@@ -21,7 +21,10 @@ function point(date: string, amount: number) {
   };
 }
 const old = {
-  "sw.app.inventory.v2": JSON.stringify({ version: 2, snapshots: [point("2026-12-21", 100), point(day, 104)] }),
+  "sw.app.inventory.v2": JSON.stringify({
+    version: 2,
+    snapshots: [point("2026-12-21", 100), point(day, 104)],
+  }),
   "sw.app.publish.v1": JSON.stringify({ draft: "需要原样保留的草稿" }),
   "sw.app.settings.v2": JSON.stringify({ version: 2, overrides: { "FC:snake1:skin": { done: true } } }),
   "sw.app.inventory.v1.recovery.193": "{bad original",
@@ -29,7 +32,7 @@ const old = {
 async function init(p: Page) {
   await p.clock.install({ time: new Date(day + "T05:03:01Z") });
   await p.goto("/#/");
-  await expect(p.getByRole("heading", { name: "五号总览" })).toBeVisible();
+  await expect(p.getByRole("heading", { name: "库存总览" })).toBeVisible();
 }
 async function balances(p: Page, value: number) {
   await p.getByRole("button", { name: /记录今日库存|更新今日库存/ }).click();
@@ -53,8 +56,8 @@ test("本机旧分区只读迁移、跨版本原文留档、回滚与重新导�
   await button("预览旧版记录").click();
   await expect(page.getByRole("dialog")).toContainText("2 天库存");
   await button("导入并保留原版本").click();
-  await expect(page.locator(".totals")).toContainText("+20");
-  await expect(page.locator(".totals")).toContainText("520");
+  await expect(page.getByRole("region", { name: "五号合计" }).locator("tfoot")).toContainText("+20");
+  await expect(page.getByRole("region", { name: "五号合计" }).locator("tfoot")).toContainText("520");
   await button("数据与备份").click();
   const backup = await exportBook(page);
   expect(backup.book.publish.draft).toBe("需要原样保留的草稿");
@@ -62,13 +65,13 @@ test("本机旧分区只读迁移、跨版本原文留档、回滚与重新导�
   expect(backup.book.settings.overrides["FC:snake1:skin"].done).toBe(true);
   await button("关闭").click();
   await balances(page, 204);
-  await expect(page.locator(".totals")).toContainText("+120");
+  await expect(page.getByRole("region", { name: "五号合计" }).locator("tfoot")).toContainText("+120");
   await page.reload();
-  await expect(page.locator(".totals")).toContainText("+120");
+  await expect(page.getByRole("region", { name: "五号合计" }).locator("tfoot")).toContainText("+120");
   await button("数据与备份").click();
   await button("查看").click();
   await button("导入并保留原版本").click();
-  await expect(page.locator(".totals")).toContainText("+20");
+  await expect(page.getByRole("region", { name: "五号合计" }).locator("tfoot")).toContainText("+20");
   await button("数据与备份").click();
   const upload = page.locator("input[type=file]");
   await upload.setInputFiles({
@@ -98,7 +101,7 @@ test("另一个窗口写入后，过期表单不能修改较新的账本", async
   const other = await context.newPage();
   await init(other);
   await balances(page, 567);
-  await expect(page.locator(".totals")).toContainText("567");
+  await expect(page.getByRole("region", { name: "五号合计" }).locator("tfoot")).toContainText("567");
   const dialog = other.waitForEvent("dialog");
   other.once("dialog", async (d) => {
     await d.accept();
@@ -106,7 +109,7 @@ test("另一个窗口写入后，过期表单不能修改较新的账本", async
   await balances(other, 42);
   expect((await dialog).message()).toContain("另一个窗口");
   await other.reload();
-  await expect(other.locator(".totals")).toContainText("567");
+  await expect(other.getByRole("region", { name: "五号合计" }).locator("tfoot")).toContainText("567");
 });
 
 test("首页与四个入口完整加载，桌面和手机表单不出界", async ({ page }, info) => {
@@ -114,13 +117,14 @@ test("首页与四个入口完整加载，桌面和手机表单不出界", async
   page.on("pageerror", (e) => errors.push(e.message));
   await init(page);
   for (const [name, title] of [
-    ["首页", "五号总览"],
+    ["首页", "库存总览"],
     ["收支", "收支账本"],
-    ["养成", "养成计划"],
+    ["计划", "养成计划"],
     ["资产", "资产档案"],
   ]) {
     await page.getByRole("navigation").getByText(name, { exact: true }).click();
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(title);
+    await expect(page.locator("img")).toHaveCount(0);
     await page.evaluate(() => document.fonts.ready);
     expect(await page.evaluate(() => document.body.scrollWidth <= innerWidth), name).toBe(true);
     await page.screenshot({ path: info.outputPath(name + ".png"), animations: "disabled" });

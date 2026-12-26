@@ -38,7 +38,7 @@ export interface PetAsset {
   recognitionStatus: "confirmed" | "pending";
 }
 
-export interface GemProgressState {
+interface GemProgressState {
   name: string;
   level: string;
   effect: string;
@@ -59,7 +59,7 @@ export interface EquipmentAsset {
   evidenceId: string;
 }
 
-export interface SkillDefinition {
+interface SkillDefinition {
   name: string;
   type: "兽决" | "御兽" | "强化技能";
   certainty: string;
@@ -67,7 +67,7 @@ export interface SkillDefinition {
   note: string;
 }
 
-export interface GemUpgradeStep { from: string; to: string; cost: number; total: number }
+interface GemUpgradeStep { from: string; to: string; cost: number; total: number }
 export interface GemMarketItem { name: string; price: number }
 export interface GemMarketSnapshot {
   sourceDate: string;
@@ -91,15 +91,15 @@ export interface GemPriceHistoryEntry {
   items: GemMarketItem[];
 }
 
-export interface BeastCostRule {
+interface BeastCostRule {
   key: string;
   label: string;
   priceWan: number;
   eggCount: number;
   appliesTo?: "horse";
 }
-export interface BeastTypeDef { key: "snake1" | "snake2" | "horse"; label: string; pet: string }
-export interface BeastTaskAction {
+interface BeastTypeDef { key: "snake1" | "snake2" | "horse"; label: string; pet: string }
+interface BeastTaskAction {
   key: string;
   label: string;
   kind: string;
@@ -228,7 +228,7 @@ export interface PetAnalysis {
   advice: string;
 }
 
-export interface BeastGapItem extends BeastCostRule { kind: "confirmed" | "estimate" }
+interface BeastGapItem extends BeastCostRule { kind: "confirmed" | "estimate" }
 export interface BeastCostSummary {
   missing: BeastGapItem[];
   estimates: BeastGapItem[];
@@ -255,17 +255,4 @@ export interface PetView extends PetAsset {
   beastStage: string;
   beastCost?: BeastCostSummary;
   searchText: string;
-}
-
-export interface AccountPlan {
-  accountId: AccountId;
-  gemRequiredSilver: number;
-  beastRequiredSilver: number;
-  beastTaskSilver: number;
-  beastAvailableSilver: number;
-  missingShardCount: number | null;
-  taskCount: number;
-  totalSilver: number;
-  finishWeek: number;
-  finishDate: string;
 }

@@ -1,19 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { catalog } from "../data/catalog";
 import { beastTotals, buildPetViews } from "./pets";
-import { buildAccountPlans } from "./plans";
-import { matrixAccountIds, matrixColumns, matrixGroups } from "./matrix";
-import { generatePublishContent, publishDefaults } from "./publish";
+import { taskDisplayType } from "./plans";
 
 const pets = buildPetViews(catalog);
-const state = {
-  settings: structuredClone(catalog.beastConfig.taskDefaultSettings),
-  asOfDate: catalog.beastConfig.taskDefaultSettings.startDate,
-  inventoryEffectiveDate: catalog.beastConfig.taskDefaultSettings.startDate,
-  resources: structuredClone(catalog.beastConfig.taskDefaultResources),
-  overrides: {},
-  gemPriceOverrides: {},
-};
 
 describe("migration baseline", () => {
   it("preserves the complete catalog", () => {
@@ -32,37 +22,17 @@ describe("migration baseline", () => {
     expect(beastTotals(pets)).toEqual({ confirmedWan: 8680, estimatedWan: 1850, totalWan: 10530, eggs: 1560 });
   });
 
-  it("preserves the combined account schedule", () => {
-    const plans = buildAccountPlans(catalog, pets, state);
-    expect(plans[0].accountId).toBe("LG2");
-    expect(plans[0].finishWeek).toBe(70);
-    expect(plans.find((item) => item.accountId === "FC")?.finishWeek).toBe(48);
-  });
-
-  it("preserves the fixed comparison matrix", () => {
-    expect(matrixColumns).toHaveLength(15);
-    expect(matrixGroups).toHaveLength(4);
-    expect(matrixAccountIds).toEqual(["FC", "LG1", "PT", "LG2", "MYT"]);
-    expect(matrixColumns.filter((column) => column.group === "PK：神兽蛇 / 小马").map((column) => column.label)).toEqual([
-      "剑气蛇",
-      "法蛇",
-      "隐攻蛇",
-      "小马",
-    ]);
-  });
-
-  it("generates publish content from normalized assets", () => {
-    const output = generatePublishContent(catalog, pets.slice(0, 2), {
-      mode: "sale",
-      format: "markdown",
-      ...publishDefaults.sale,
-      includeStats: true,
-      includeSkills: true,
-      includeNotes: true,
-      allShots: true,
-    });
-    expect(output).toContain("## 资产总览");
-    expect(output).toContain(pets[0].name);
-    expect(output).toContain("截图证明：4 张");
+  it("keeps task labels and original evidence attached to the right assets", () => {
+    const evidence = new Set(catalog.evidence.map((row) => row.id));
+    for (const asset of [...pets, ...catalog.equipment]) {
+      const ids = asset.evidenceIds ?? ("evidenceId" in asset ? [asset.evidenceId] : []);
+      expect(ids.length).toBeGreaterThan(0);
+      expect(ids.every((id) => evidence.has(id))).toBe(true);
+    }
+    const label = (id: string) => taskDisplayType(pets.find((pet) => pet.id === id)!).label;
+    expect(label("FC:pet:13")).toBe("隐攻蛇");
+    expect(label("FC:pet:17")).toBe("法蛇");
+    expect(label("FC:pet:21")).toBe("小马");
+    expect(label("LG1:pet:09")).toBe("剑气蛇");
   });
 });

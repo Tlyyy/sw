@@ -31,6 +31,7 @@ watch(
   },
 );
 const month = computed(() => dateRange(anchor.value, "month"));
+const monthLabel = computed(() => anchor.value.slice(0, 4) + " 年 " + Number(anchor.value.slice(5, 7)) + " 月");
 const offset = computed(() => (new Date(month.value.from).getUTCDay() + 6) % 7);
 const days = computed(() => {
   const recorded = new Set(props.ledger.snapshots.map((s) => s.effectiveDate));
@@ -91,7 +92,7 @@ function cellStyle(item: (typeof days.value)[number]) {
   const weight = item.income && largest.value ? 4 + Math.abs(item.income) * 12 / largest.value : 0;
   return {
     gridColumnStart: item.day === 1 ? offset.value + 1 : undefined,
-    "--income-tint": weight ? 'color-mix(in srgb, ' + color + ' ' + weight + '%, var(--wash))' : 'var(--frost)',
+    "--income-tint": weight ? 'color-mix(in srgb, ' + color + ' ' + weight + '%, var(--wash))' : 'var(--paper)',
   };
 }
 </script>
@@ -100,7 +101,7 @@ function cellStyle(item: (typeof days.value)[number]) {
   <section class="calendar panel">
     <button ref="disclosure" class="disclosure" :aria-expanded="expanded" @click="toggleCalendar">
       <CalendarDays :size="18" aria-hidden="true" />收益日历
-      <small v-if="!expanded" class="muted" aria-hidden="true">{{ date.slice(0, 4) }} 年 {{ Number(date.slice(5, 7)) }} 月</small>
+      <small v-if="!expanded" class="muted" aria-hidden="true">{{ monthLabel }}</small>
       <ChevronDown :size="17" :class="{ flipped: expanded }" />
     </button>
     <div v-if="expanded">
@@ -108,7 +109,7 @@ function cellStyle(item: (typeof days.value)[number]) {
         <button class="btn small" aria-label="日历上个月" @click="anchor = shiftDay(month.from, -1)">
           <ChevronLeft :size="15" />
         </button>
-        <b>{{ month.from.slice(0, 4) }} 年 {{ Number(month.from.slice(5, 7)) }} 月</b>
+        <b>{{ monthLabel }}</b>
         <button
           class="btn small"
           aria-label="日历下个月"
@@ -152,10 +153,7 @@ function cellStyle(item: (typeof days.value)[number]) {
   min-width: 0;
   scroll-margin-bottom: 90px;
 }
-.calendar:has(.disclosure[aria-expanded="false"]) { background: var(--frost); box-shadow: var(--rim); }
-.disclosure svg:first-child {
-  color: var(--blue);
-}
+.disclosure svg:first-child,
 .disclosure:hover {
   color: var(--blue);
 }
@@ -176,9 +174,8 @@ function cellStyle(item: (typeof days.value)[number]) {
 .disclosure {
   width: 100%;
   padding: 10px 0;
-  font-family: var(--font-display);
-  font-size: 18px;
-  font-weight: 650;
+  font-size: 14px;
+  font-weight: 600;
 }
 .disclosure small {
   margin-left: auto;
@@ -213,9 +210,9 @@ function cellStyle(item: (typeof days.value)[number]) {
   gap: 3px;
   padding: 8px 2px;
   min-height: 60px;
-  border-radius: calc(var(--radius) * .6);
+  border-radius: 4px;
+  border: 1px solid var(--line);
   background: var(--income-tint);
-  box-shadow: var(--inset);
 }
 .month-grid button > * {
   width: 100%;
@@ -223,8 +220,8 @@ function cellStyle(item: (typeof days.value)[number]) {
 }
 .month-grid button:not(:disabled):hover,
 .month-grid .selected {
-  background: var(--selected);
-  box-shadow: inset 0 0 0 2px var(--select-line);
+  background: var(--soft);
+  border-color: var(--accent);
 }
 .month-grid strong.muted {
   font-weight: 400;

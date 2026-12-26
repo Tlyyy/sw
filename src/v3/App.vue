@@ -9,7 +9,7 @@ import {
   shallowRef,
   watch,
 } from "vue";
-import { Database, KeyRound, ShieldCheck, Cloud, LockKeyhole, BookOpen, Search } from "lucide-vue-next";
+import { Database, KeyRound, ShieldCheck, Cloud, LockKeyhole, Table2, Search } from "lucide-vue-next";
 import { contextKey, type Page } from "./context";
 import { blankBook, shanghai, voidMovement, type Book } from "./model";
 import { openVault, openVerifiedBook, type Revision, type Vault } from "./vault";
@@ -32,7 +32,7 @@ function shortcut(event: KeyboardEvent) {
 const pages = {
   home: { title: "首页", view: Home },
   ledger: { title: "收支", view: defineAsyncComponent(() => import("./ledger/Index.vue")) },
-  goals: { title: "养成", view: defineAsyncComponent(() => import("./goals/Index.vue")) },
+  goals: { title: "计划", view: defineAsyncComponent(() => import("./goals/Index.vue")) },
   assets: { title: "资产", view: defineAsyncComponent(() => import("./assets/Index.vue")) },
 };
 const local =
@@ -110,7 +110,7 @@ function route() {
   page.value = Object.hasOwn(pages, slug) ? (slug as Page) : "home";
   focus.value = history.state?.key || "";
 }
-watch(page, () => (document.title = pages[page.value].title + " · 万象册"), { immediate: true });
+watch(page, () => (document.title = pages[page.value].title + " · 日常台账"), { immediate: true });
 function record(account?: AccountId, date = today.value) {
   editing.value = { mode: "record", account, date };
 }
@@ -213,12 +213,12 @@ onBeforeUnmount(() => {
 <template>
   <div v-if="!vault" class="gate">
     <section v-if="loading && !step" role="status" class="loading">
-      <BookOpen :size="33" />正在打开万象册…
+      <Table2 :size="33" />正在打开日常台账…
     </section>
     <div v-else class="volume">
       <div class="cover">
-        <h1>万象册</h1>
-        <p>幻唐志 · 逍遥外传</p>
+        <Table2 :size="24" />
+        <h1>日常台账</h1>
       </div>
       <form class="lock" @submit.prevent="open">
         <template v-if="loading"
@@ -228,7 +228,7 @@ onBeforeUnmount(() => {
           <div class="lock-head">
             <h2>{{ migration ? "备份与迁移" : "解锁账本" }}</h2>
             <p v-if="migration">
-              旧账本和新版账本将分别加密备份到 D 盘。回读核验通过后，再导入本机空白账本。已有版本会保留。
+              旧账本和新版账本将分别加密备份到项目的本地资料目录。回读核验通过后，再导入本机空白账本。已有版本会保留。
             </p>
             <p v-else>输入原工作区密码，查看五个账号的记录。</p>
           </div>
@@ -261,36 +261,38 @@ onBeforeUnmount(() => {
   </div>
   <template v-else>
     <header class="mast">
-      <a class="brand" href="#/" @click.prevent="go('home')"
-        ><strong>万象册</strong><small>幻唐志 · 逍遥外传</small></a
-      >
-      <nav aria-label="主导航">
-        <a
-          v-for="(p, key) in pages"
-          :key="key"
-          :href="key === 'home' ? '#/' : '#/' + key"
-          :aria-current="page === key ? 'page' : undefined"
-          @click.prevent="go(key)"
+      <div class="topline">
+        <a class="brand" href="#/" @click.prevent="go('home')"
+          ><Table2 :size="21" /><strong>日常台账</strong></a
         >
-          {{ p.title }}
-        </a>
-      </nav>
-      <div class="tools">
-        <button aria-label="快速查找" title="快速查找 (Ctrl K)" @click="searching = true">
-          <Search :size="18" />
-        </button>
-        <button class="manage" aria-label="数据与备份" title="数据与备份" @click="showBooks = true">
-          <component :is="cloud ? Cloud : Database" :size="18" /><span>{{
-            saving ? "保存中" : "数据与备份"
-          }}</span>
-        </button>
-        <button v-if="!local" title="锁定账本" aria-label="锁定账本" :disabled="saving" @click="lock">
-          <LockKeyhole :size="17" />
-        </button>
+        <nav aria-label="主导航">
+          <a
+            v-for="(p, key) in pages"
+            :key="key"
+            :href="key === 'home' ? '#/' : '#/' + key"
+            :aria-current="page === key ? 'page' : undefined"
+            @click.prevent="go(key)"
+          >
+            {{ p.title }}
+          </a>
+        </nav>
+        <div class="tools">
+          <button class="search" aria-label="快速查找" title="快速查找 (Ctrl K)" @click="searching = true">
+            <Search :size="16" /><span>查找</span><kbd>Ctrl K</kbd>
+          </button>
+          <button class="manage" aria-label="数据与备份" title="数据与备份" @click="showBooks = true">
+            <component :is="cloud ? Cloud : Database" :size="18" /><span>{{
+              saving ? "保存中" : "数据与备份"
+            }}</span>
+          </button>
+          <button v-if="!local" title="锁定账本" aria-label="锁定账本" :disabled="saving" @click="lock">
+            <LockKeyhole :size="17" />
+          </button>
+        </div>
       </div>
     </header>
     <main>
-      <div class="game-window">
+      <div class="workbook">
         <button v-if="message" class="warning" role="alert" @click="showBooks = true">{{ message }}</button>
         <button v-if="book.unassigned.length" class="warning" @click="showBooks = true">
           有 {{ book.unassigned.length }} 笔历史支出待分配账号，点击核对。
@@ -315,34 +317,28 @@ onBeforeUnmount(() => {
     <div v-if="notice" role="status" class="toast">{{ notice }}</div>
   </template>
 </template>
+
 <style scoped>
 .gate {
   min-height: 100dvh;
   display: grid;
   place-items: center;
-  padding: 22px;
-}
-.volume,
-.game-window {
-  padding: 16px;
-  position: relative;
-  border: 1px solid #7bb2df;
-  border-radius: 8px;
-  background: linear-gradient(#7ba8d4, var(--bg) 44px, var(--bg) calc(100% - 35px), #8db6e0);
-  box-shadow:
-    0 0 0 2px #396593,
-    inset 0 1px 2px #b7eaff,
-    0 6px 22px #001f4144;
+  padding: 18px;
 }
 .volume {
-  width: min(100%, 465px);
-  padding: 22px 28px 25px;
+  width: min(100%, 394px);
+  padding: 30px;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 4px 18px #121e3510;
 }
+.cover,
 .loading,
-.lock small,
 .field,
-.mast,
+.lock small,
 .brand,
+.topline,
 nav,
 nav a,
 .tools,
@@ -350,52 +346,32 @@ nav a,
   display: flex;
   align-items: center;
 }
+.cover,
 .loading {
-  gap: 16px;
-  color: #fff4c4;
+  gap: 9px;
+  color: var(--accent);
 }
-.cover {
-  display: flex;
-  justify-content: center;
-  gap: 10px;
-  align-items: baseline;
-  padding: 12px 6px;
-  margin: -22px -28px 22px;
-  color: white;
-  font-size: 14px;
-  text-shadow: 0 1px var(--blue);
-  border-bottom: 1px solid #78a6d6;
-  box-shadow: 0 1px #bae3ff;
-}
-.cover h1,
-.brand strong {
-  color: white;
-  font-size: 21px;
-  letter-spacing: 0.04em;
+.cover h1 {
+  font-weight: 600;
+  font-size: 17px;
 }
 .lock {
   display: grid;
-  gap: 16px;
-}
-.lock-head {
-  text-align: center;
+  gap: 20px;
+  margin-top: 26px;
 }
 .lock-head h2 {
   font-size: 22px;
-  margin: 8px 0 4px;
 }
 .lock-head p {
-  font-size: 14px;
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 5px;
 }
 .lock small {
-  gap: 5px;
-  justify-content: center;
-  color: var(--ink);
-  font-size: 13px;
-}
-.lock label {
-  font-weight: 600;
-  font-size: 14px;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
 }
 .field {
   position: relative;
@@ -403,169 +379,187 @@ nav a,
 }
 .field svg {
   position: absolute;
-  left: 13px;
+  left: 12px;
   color: var(--muted);
 }
 .lock .field input {
   width: 100%;
-  padding: 12px 12px 12px 42px;
-  box-shadow: var(--inset);
+  padding: 10px 10px 10px 39px;
 }
 .lock .btn {
-  min-height: 48px;
-  font-size: 18px;
-  letter-spacing: 0.06em;
-}
-.mast,
-main {
-  width: min(1280px, calc(100% - 40px));
-  margin: auto;
+  min-height: 40px;
 }
 .mast {
-  justify-content: space-between;
-  gap: 16px;
-  min-height: 64px;
-  color: #deeeff;
+  background: white;
+  border-bottom: 1px solid var(--line);
+}
+.topline,
+main {
+  width: min(1260px, calc(100% - 80px));
+  margin: auto;
+}
+.topline {
+  gap: 36px;
+  min-height: 59px;
 }
 .brand {
-  gap: 10px;
-  align-items: baseline;
-  color: inherit;
-  width: 225px;
+  font-size: 17px;
+  gap: 9px;
+  color: var(--ink);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
 }
-.brand small {
-  font-size: 12px;
+.brand svg {
+  color: var(--accent);
 }
 nav {
-  gap: 5px;
-  justify-content: center;
+  gap: 24px;
+  align-self: stretch;
 }
 nav a {
-  color: inherit;
-  min-height: 38px;
+  height: 100%;
+  padding: 0 7px;
+  font-size: 14px;
+  color: var(--label);
+  font-weight: 500;
   justify-content: center;
-  min-width: 78px;
-  padding: 0 12px;
-  font-size: 16px;
 }
 nav a[aria-current] {
-  color: var(--soft);
-  box-shadow: inset 0 -2px var(--soft);
+  color: var(--accent);
+  box-shadow: inset 0 -2px var(--accent);
+  font-weight: 650;
 }
 .tools {
-  gap: 8px;
-  justify-content: flex-end;
-  width: 225px;
+  margin-left: auto;
+  gap: 12px;
 }
 .tools button {
   gap: 7px;
+  min-height: 32px;
   justify-content: center;
-  min-height: 38px;
-  min-width: 38px;
-  font-size: 14px;
+  min-width: 31px;
+  font-size: 13px;
+  border-radius: 4px;
+  color: var(--label);
 }
-.tools .manage {
-  padding: 0 8px;
+.tools .search {
+  width: 166px;
+  justify-content: flex-start;
+  padding: 0 9px;
+  background: var(--bg);
+  color: var(--muted);
+  border: 1px solid var(--line);
 }
-
+kbd {
+  margin-left: auto;
+  line-height: 1.45;
+  border: 1px solid var(--line);
+  font:
+    11px "Segoe UI",
+    sans-serif;
+  background: white;
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+.tools button:hover,
+nav a:hover {
+  color: var(--accent);
+}
 main {
-  padding-bottom: 50px;
+  padding: 28px 0 54px;
 }
 .warning {
-  display: block;
-  width: 100%;
-  margin-bottom: 12px;
   text-align: left;
-  border: 1px solid #c4893c;
-  padding: 12px;
-  background: var(--select-line);
-  border-radius: 6px;
-  color: var(--red);
+  width: 100%;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  background: #fff8e3;
+  color: #83550c;
+  border: 1px solid #ead9aa;
+  border-radius: 4px;
 }
 .toast {
   position: fixed;
   bottom: 32px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 50;
-  width: max-content;
+  padding: 11px 18px;
+  border-radius: 5px;
+  color: white;
   max-width: 90%;
-  padding: 12px 20px;
-  color: #fff0b8;
-  background: #102859f2;
-  border: 1px solid #eac576;
-  border-radius: 9px;
-  box-shadow: 0 5px 24px #0004;
+  background: #263441;
+  z-index: 50;
 }
-@media (hover: hover) {
-  .tools button:hover,
-  nav a:hover {
-    color: white;
+@media (max-width: 1000px) {
+  .topline,
+  main {
+    width: calc(100% - 38px);
   }
-}
-@media (max-width: 900px) {
-  .brand,
-  .tools {
+  .topline {
+    gap: 25px;
+  }
+  .tools .search {
     width: auto;
+    padding: 0 6px;
+    background: transparent;
+    border: none;
   }
-  .brand small {
+  .search span,
+  kbd {
     display: none;
   }
-  nav a {
-    min-width: 64px;
+  nav {
+    gap: 15px;
   }
 }
 @media (max-width: 760px) {
-  .mast,
+  .topline,
   main {
-    width: calc(100% - 16px);
+    width: calc(100% - 24px);
   }
-  .mast {
-    min-height: 52px;
-    padding: env(safe-area-inset-top) 5px 0;
-    gap: 5px;
+  .topline {
+    min-height: 50px;
+    gap: 8px;
+    padding-top: env(safe-area-inset-top);
+  }
+  .brand {
+    font-size: 16px;
+    gap: 7px;
   }
   .tools {
-    gap: 3px;
+    gap: 6px;
   }
-  .tools .manage {
-    padding: 0 3px;
-    font-size: 13px;
+  .tools button {
+    min-height: 38px;
   }
   main {
-    padding-bottom: calc(68px + env(safe-area-inset-bottom));
-  }
-  .game-window {
-    padding: 10px 7px;
+    padding: 18px 0 calc(74px + env(safe-area-inset-bottom));
   }
   nav {
     position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
     z-index: 30;
-    inset: auto 0 0;
-    padding: 0 6px env(safe-area-inset-bottom);
-    background: #043162;
-    border-top: 1px solid var(--border);
+    background: white;
+    border-top: 1px solid var(--line);
+    gap: 0;
+    padding: 0 4px env(safe-area-inset-bottom);
   }
   nav a {
     flex: 1;
-    min-height: 48px;
+    min-height: 49px;
   }
   nav a[aria-current] {
-    box-shadow: inset 0 2px var(--soft);
+    box-shadow: inset 0 2px var(--accent);
   }
   .toast {
-    bottom: calc(60px + env(safe-area-inset-bottom));
+    bottom: calc(64px + env(safe-area-inset-bottom));
   }
 }
-@media (max-width: 380px) {
-  .manage span {
+@media (max-width: 360px) {
+  .tools .manage span {
     display: none;
-  }
-  .volume {
-    padding-inline: 14px;
-  }
-  .cover {
-    margin-inline: -14px;
   }
 }
 </style>
