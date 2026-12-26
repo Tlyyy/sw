@@ -25,6 +25,9 @@ export default defineConfig({
     { name: "tablet-portrait", use: { ...devices["Desktop Chrome"], viewport: { width: 768, height: 1024 } } },
     {
       name: "mobile",
+      // WebKit on shared Linux runners can take over 30s for a full restore or multi-page settlement.
+      // Keep the individual assertion deadlines unchanged.
+      timeout: process.env.CI ? 60_000 : 30_000,
       use: {
         ...devices["iPhone 16 Pro Max"],
         browserName: process.env.PLAYWRIGHT_CHANNEL ? "chromium" : "webkit",
