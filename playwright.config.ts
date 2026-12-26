@@ -1,23 +1,22 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const port = process.env.PLAYWRIGHT_PORT ?? "4173";
+const port = process.env.PLAYWRIGHT_PORT ?? "4669";
 const baseURL = `http://127.0.0.1:${port}`;
 
 export default defineConfig({
-  testDir: "./e2e",
+  testDir: "./e2e/v3",
   fullyParallel: false,
   reporter: "list",
   use: {
     baseURL,
+    launchOptions: process.env.PLAYWRIGHT_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHANNEL } : undefined,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
   webServer: {
-    command: process.env.CI
-      ? `npm run preview -- --port ${port}`
-      : `npm run dev -- --port ${port}`,
+    command: `npm run dev -- --mode test --port ${port} --strictPort`,
     url: baseURL,
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer: false,
     timeout: 120_000,
   },
   projects: [
@@ -28,6 +27,7 @@ export default defineConfig({
       name: "mobile",
       use: {
         ...devices["iPhone 16 Pro Max"],
+        browserName: process.env.PLAYWRIGHT_CHANNEL ? "chromium" : "webkit",
         // Primary full-screen/PWA canvas. Individual pressure tests also cover
         // the shorter Safari visual viewport produced by browser chrome.
         viewport: { width: 440, height: 956 },

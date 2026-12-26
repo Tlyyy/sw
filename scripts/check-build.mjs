@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
-const dist = resolve(root, "dist");
+const dist = resolve(root, "dist-v3");
 const catalog = JSON.parse(readFileSync(resolve(root, "src/data/generated/catalog.json"), "utf8"));
 const problems = [];
 const runtimeAssets = new Set([
@@ -12,7 +12,11 @@ const runtimeAssets = new Set([
 ].map((value) => value.replace(/^\.\//, "")));
 
 for (const relativePath of runtimeAssets) {
-  if (!existsSync(resolve(dist, relativePath))) problems.push(`构建缺少 Catalog 资源：${relativePath}`);
+  const file = resolve(dist, relativePath);
+  if (!existsSync(file)) problems.push(`构建缺少 Catalog 资源：${relativePath}`);
+  else if (!readFileSync(file).equals(readFileSync(resolve(root, relativePath)))) {
+    problems.push(`构建资源与原始文件不一致：${relativePath}`);
+  }
 }
 for (const forbidden of ["图片/旧目录", "图片/识别记录", "图片/技能库", "ocr-models"]) {
   if (existsSync(resolve(dist, forbidden))) problems.push(`构建不应包含：${forbidden}`);

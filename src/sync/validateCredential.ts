@@ -1,6 +1,5 @@
 import { instantWorkspaceId } from "../../instant.config";
 import { decryptWorkspace, deriveCapability } from "./crypto";
-import { getSyncDatabase, resetSyncDatabase } from "./instant";
 import { recordMetadata, type CloudWorkspace } from "./types";
 
 export class InvalidCloudCredentialError extends Error {
@@ -28,6 +27,7 @@ function structurallyValid(record: CloudWorkspace, expectedCapability: string) {
 
 export async function validateCloudCredential(rootKey: CryptoKey, options: { keepDatabase?: boolean } = {}) {
   const capability = await deriveCapability(rootKey);
+  const { getSyncDatabase, resetSyncDatabase } = await import("./instant");
   const database = getSyncDatabase();
   let timeout: ReturnType<typeof setTimeout> | undefined;
   let validated = false;

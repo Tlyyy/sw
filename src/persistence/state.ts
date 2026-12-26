@@ -299,7 +299,7 @@ const uiStateSchema = z.object({
   matrixDisplay: z.object({ stats: z.boolean(), aptitudes: z.boolean(), skills: z.boolean() }).strict(),
 }).strict();
 
-const uiDefaults: UiState = {
+export const uiDefaults: UiState = {
   version: 2,
   accountScope: "ALL",
   recentAccount: "LG2",

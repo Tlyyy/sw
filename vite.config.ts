@@ -26,7 +26,7 @@ export default defineConfig({
   base: process.env.GITHUB_PAGES === "true" ? "/sw/" : "./",
   publicDir: "public",
   build: {
-    outDir: "dist",
+    outDir: "dist-v3",
     emptyOutDir: true,
     sourcemap: false,
   },

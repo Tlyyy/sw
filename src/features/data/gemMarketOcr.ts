@@ -573,13 +573,20 @@ async function buildTemplates(
 
   // Recreate the detected scale and surrounding canvas before JPEG compression.
   // This preserves the block alignment and stroke loss seen in small screenshots.
+  // A one-pixel row boundary error can move an entire stroke on a thumbnail.
+  // Sample neighboring integer margins with browser-default interpolation.
+  const margins = scale < 0.8 && Math.abs(offsetX - offsetY) <= 2
+    ? [offsetY - 1, offsetY, offsetY + 1].filter(margin => margin >= 0)
+    : [];
   const variants = await Promise.all([
+    ...margins.map(margin => ({ quality: 0.66, blur: 0.36, margin })),
     { quality: 0.66, blur: 0.36 },
     { quality: 0.62, blur: 0.4 },
     { quality: 0.7, blur: 0.32 },
     { quality: 0.78, blur: 0.25 },
     { quality: 0.88, blur: 0.12 },
-  ].map(async ({ quality, blur }) => {
+  ].map(async (variant) => {
+    const { quality, blur } = variant;
     const canvas = document.createElement("canvas");
     canvas.width = targetWidth;
     canvas.height = targetHeight;
@@ -588,9 +595,14 @@ async function buildTemplates(
     context.fillStyle = "#74a7df";
     context.fillRect(0, 0, canvas.width, canvas.height);
     context.imageSmoothingEnabled = true;
-    context.imageSmoothingQuality = "high";
     context.filter = `blur(${blur}px)`;
-    context.drawImage(reference, offsetX, offsetY, drawWidth, drawHeight);
+    if ("margin" in variant) {
+      const { margin } = variant;
+      context.drawImage(reference, margin, margin, targetWidth - 2 * margin, targetHeight - 2 * margin);
+    } else {
+      context.imageSmoothingQuality = "high";
+      context.drawImage(reference, offsetX, offsetY, drawWidth, drawHeight);
+    }
     const compressed = await loadImage(canvas.toDataURL("image/jpeg", quality));
     return compressed;
   }));

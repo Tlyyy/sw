@@ -57,7 +57,7 @@ export interface InventoryWeekReport extends InventoryWeekRange {
   weeklyChangeBasis: InventoryWeeklyChangeBasis | null;
 }
 
-function isDateKey(value: string) {
+export function isDateKey(value: string) {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   if (!match) return false;
   const [, year, month, day] = match.map(Number);
