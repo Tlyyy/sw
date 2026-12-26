@@ -4,6 +4,7 @@ import { useBook } from "../context";
 import { currentCatalog } from "../model";
 import { formatGemLevel } from "../../domain/gems";
 import Modal from "../Modal.vue";
+import GemIcon from "./GemIcon.vue";
 import Portrait from "../assets/Portrait.vue";
 import Account from "../Account.vue";
 import { amount, gemProgress } from "./engine";
@@ -29,13 +30,16 @@ const form = reactive<Actual>({
   count: gem?.stepGap ?? "",
 });
 const shortage = computed(() => (beast?.task.eggCount ?? 0) - Number(form.dedicated) - Number(form.regular));
-const zeroNeedsCheck = computed(() => !beast?.task.shardCount && (!beast?.task.eggCount || shortage.value > 0));
+const zeroNeedsCheck = computed(
+  () => !beast?.task.shardCount && (!beast?.task.eggCount || shortage.value > 0),
+);
 const validation = computed(() => validateActual(props.goal, form, today.value));
 function close() {
   if (!busy.value && (!dirty.value || window.confirm("放弃未保存的养成进度？"))) emit("close");
 }
 const next = computed(() => {
-  if (!gem || !form.count || !Number.isSafeInteger(form.count) || form.count < 0 || form.count > gem.gap) return;
+  if (!gem || !form.count || !Number.isSafeInteger(form.count) || form.count < 0 || form.count > gem.gap)
+    return;
   return gemProgress(currentCatalog(book.value), gem.item, form.count);
 });
 async function save() {
@@ -63,7 +67,11 @@ async function save() {
         </template>
         <template v-if="gem">
           <Portrait :asset="gem.item" />
-          <b><Account :id="gem.item.accountId" />{{ gem.item.slot }} · {{ gem.item.gem.name }}</b>
+          <b
+            ><Account :id="gem.item.accountId" />{{ gem.item.slot }} <GemIcon :name="gem.item.gem.name" />{{
+              gem.item.gem.name
+            }}</b
+          >
           <span>{{ formatGemLevel(gem.item.gem.level) }} · 距目标还差 {{ amount(gem.gap) }} 颗</span>
         </template>
       </div>
@@ -89,7 +97,7 @@ async function save() {
             inputmode="numeric"
             required
         /></label>
-        <small v-if="shortage > 0" class="both muted"
+        <small v-if="shortage > 0" class="both shortage"
           >另补
           {{ shortage }}
           个蛋。只记实际补购支出，已单独记账的费用无需重复填写。</small
@@ -146,14 +154,15 @@ async function save() {
 .fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 15px;
+  gap: 15px 16px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
 }
 .fields label,
 .summary,
 .preview {
   display: grid;
-  gap: 8px;
-  font-size: 14px;
+  gap: 7px;
   min-width: 0;
 }
 .fields input:not([type="checkbox"]) {
@@ -164,65 +173,67 @@ async function save() {
   grid-column: 1/-1;
 }
 .summary {
-  background: var(--soft);
-  padding: 13px 16px;
-  border-radius: 12px;
-  color: var(--accent);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 14px;
+  --portrait: 54px;
+  --gem-size: 20px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+}
+.summary .portrait {
+  grid-row: 1/3;
 }
 .summary b,
 .fields label.check {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
 }
-.check {
-  min-height: 38px;
+.summary b {
+  color: var(--ink);
+  font-size: 16px;
+  flex-wrap: wrap;
+}
+.fields label.check {
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  color: var(--ink);
+  background: var(--wash);
+}
+.fields label.check:has(input:checked) {
+  background: var(--selected);
+  box-shadow: inset 0 0 0 2px var(--select-line);
 }
 .check input {
+  flex: none;
   width: 18px;
   height: 18px;
-  accent-color: var(--accent);
+  accent-color: var(--blue);
 }
 .preview {
-  align-self: center;
+  align-self: end;
+  background: var(--wash);
+  font-weight: 600;
+  gap: 3px;
+  color: var(--blue);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+}
+.preview small {
+  font-weight: 400;
 }
 .fields small {
   font-size: 13px;
   line-height: 1.6;
 }
-.summary {
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: 4px 14px;
-  --portrait: 48px;
-}
-.summary .portrait {
-  grid-row: 1/3;
-}
-.summary b {
-  color: var(--ink);
-  font-size: 15px;
-  flex-wrap: wrap;
-}
-.preview {
-  background: var(--bg);
-  border-radius: 10px;
-  padding: 10px 12px;
-  gap: 4px;
-  color: var(--accent);
-  font-weight: 600;
-}
-.preview small {
-  font-weight: 400;
-}
-.fields label.check {
-  background: #fbf5e7;
-  color: var(--gold);
-  border-radius: 9px;
-  padding: 10px;
-}
 .fields label:focus-within {
-  color: var(--accent);
+  color: var(--blue);
+}
+.shortage {
+  color: var(--red);
 }
 .fields small:last-of-type {
   padding-top: 10px;
@@ -231,10 +242,14 @@ async function save() {
 @media (max-width: 460px) {
   .fields {
     gap: 12px 8px;
+    font-size: 13px;
   }
   .summary {
-    padding: 12px;
-    --portrait: 38px;
+    gap: 6px 10px;
+    --portrait: 44px;
+  }
+  .summary b {
+    font-size: 15px;
   }
   .fields input {
     padding-inline: 7px;

@@ -248,7 +248,7 @@ select {
 .stages input {
   width: 18px;
   height: 18px;
-  accent-color: var(--accent);
+  accent-color: var(--blue);
 }
 .actions {
   justify-content: flex-end;

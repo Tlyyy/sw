@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight } from "lucide-vue-next";
 import type { AccountId } from "../../domain/types";
 import { dateRange, report, shiftDay, type Ledger, type Metric } from "./engine";
@@ -18,6 +18,12 @@ const expanded = ref(false);
 const disclosure = ref<HTMLButtonElement>();
 const cursor = ref("");
 const anchor = ref(props.date);
+async function toggleCalendar() {
+  expanded.value = !expanded.value;
+  if (!expanded.value) return;
+  await nextTick();
+  disclosure.value?.parentElement?.scrollIntoView({ block: "nearest" });
+}
 watch(
   () => props.date,
   (value) => {
@@ -79,12 +85,22 @@ const focusedDate = computed(
       (date) => date >= month.value.from && date <= month.value.to && date <= props.today,
     ) ?? month.value.from,
 );
+const largest = computed(() => Math.max(0, ...days.value.map(d => Math.abs(d.income ?? 0))));
+function cellStyle(item: (typeof days.value)[number]) {
+  const color = item.income && item.income < 0 ? "var(--red)" : "var(--positive)";
+  const weight = item.income && largest.value ? 4 + Math.abs(item.income) * 12 / largest.value : 0;
+  return {
+    gridColumnStart: item.day === 1 ? offset.value + 1 : undefined,
+    "--income-tint": weight ? 'color-mix(in srgb, ' + color + ' ' + weight + '%, var(--wash))' : 'var(--frost)',
+  };
+}
 </script>
 
 <template>
-  <section class="panel calendar">
-    <button ref="disclosure" class="disclosure" :aria-expanded="expanded" @click="expanded = !expanded">
-      <CalendarDays :size="18" />收益日历
+  <section class="calendar panel">
+    <button ref="disclosure" class="disclosure" :aria-expanded="expanded" @click="toggleCalendar">
+      <CalendarDays :size="18" aria-hidden="true" />收益日历
+      <small v-if="!expanded" class="muted" aria-hidden="true">{{ date.slice(0, 4) }} 年 {{ Number(date.slice(5, 7)) }} 月</small>
       <ChevronDown :size="17" :class="{ flipped: expanded }" />
     </button>
     <div v-if="expanded">
@@ -116,7 +132,8 @@ const focusedDate = computed(
           @focus="cursor = item.date"
           @keydown="move($event, item.day - 1)"
           :aria-label="item.date + ' ' + item.label"
-          :style="item.day === 1 ? { gridColumnStart: offset + 1 } : undefined"
+          :style="cellStyle(item)"
+          :aria-pressed="item.date === date"
           :class="{ selected: item.date === date }"
           @click="choose(item.date)"
         >
@@ -132,20 +149,23 @@ const focusedDate = computed(
 <style scoped>
 .calendar {
   padding-block: 0;
+  min-width: 0;
+  scroll-margin-bottom: 90px;
 }
+.calendar:has(.disclosure[aria-expanded="false"]) { background: var(--frost); box-shadow: var(--rim); }
 .disclosure svg:first-child {
-  color: var(--accent);
+  color: var(--blue);
 }
 .disclosure:hover {
-  color: var(--accent);
+  color: var(--blue);
 }
 .month-grid button:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--blue);
   outline-offset: -2px;
 }
 .month-grid button[aria-current="date"] span {
   font-weight: 700;
-  color: var(--accent);
+  color: var(--blue);
 }
 .disclosure,
 .calendar-tools {
@@ -155,10 +175,16 @@ const focusedDate = computed(
 }
 .disclosure {
   width: 100%;
-  padding: 18px 0;
-  font-size: 17px;
+  padding: 10px 0;
+  font-family: var(--font-display);
+  font-size: 18px;
   font-weight: 650;
 }
+.disclosure small {
+  margin-left: auto;
+  font: 400 13px/1.5 system-ui,sans-serif;
+}
+.disclosure small + svg:last-child { margin-left: 0; }
 .disclosure svg:last-child {
   margin-left: auto;
 }
@@ -187,8 +213,9 @@ const focusedDate = computed(
   gap: 3px;
   padding: 8px 2px;
   min-height: 60px;
-  border-radius: 8px;
-  background: var(--bg);
+  border-radius: calc(var(--radius) * .6);
+  background: var(--income-tint);
+  box-shadow: var(--inset);
 }
 .month-grid button > * {
   width: 100%;
@@ -196,8 +223,8 @@ const focusedDate = computed(
 }
 .month-grid button:not(:disabled):hover,
 .month-grid .selected {
-  background: var(--soft);
-  box-shadow: inset 0 0 0 1px var(--accent);
+  background: var(--selected);
+  box-shadow: inset 0 0 0 2px var(--select-line);
 }
 .month-grid strong.muted {
   font-weight: 400;
@@ -206,7 +233,7 @@ const focusedDate = computed(
   font-size: 13px;
   padding-bottom: 18px;
 }
-@media (max-width: 600px) {
+@container ledger (max-width: 600px) {
   .month-grid {
     gap: 2px;
     font-size: 12px;

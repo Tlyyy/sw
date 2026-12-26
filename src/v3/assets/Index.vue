@@ -3,13 +3,14 @@ import { computed, ref, watch } from "vue";
 import {
   ArrowLeft,
   ArrowRight,
-  ChevronRight,
+  ArrowDown,
+  ChevronDown,
   Copy,
   ExternalLink,
   Files,
   Search,
   X,
-  LayoutGrid,
+  Backpack,
   Rows3,
   PawPrint,
   Crown,
@@ -24,7 +25,7 @@ import { formatGemLevel } from "../../domain/gems";
 import { buildPetViews } from "../../domain/pets";
 import { accountIds, type AccountId, type EvidenceSource } from "../../domain/types";
 import { publicAsset } from "../../utils/publicAsset";
-import Account from "../Account.vue";
+
 import Modal from "../Modal.vue";
 import { useBook } from "../context";
 import { accountOf, currentCatalog } from "../model";
@@ -45,6 +46,7 @@ import {
   sameGroup,
   searchFields,
   shareText,
+  skillName,
   skillLibrary,
   type Asset,
   type Skill,
@@ -93,13 +95,20 @@ const petOrder = {
   气血: "hp",
   技能数: "skillCount",
 } as const;
+const sortKey = computed(() => petOrder[filter.value as keyof typeof petOrder]);
+const statColumns = computed(() => {
+  const keys = Object.keys(petOrder) as (keyof typeof petOrder)[];
+  return sortKey.value ? keys.sort((a, b) => +(b === filter.value) - +(a === filter.value)) : keys;
+});
 const options = computed(() => {
   if (category.value === "装备") return [...new Set(data.value.equipment.map((row) => row.slot))];
   if (category.value === "原图") return ["宠物", "装备", "宝石行情"];
   if (category.value === "技能") return [...new Set(skillList.value.rows.map((row) => row.type))];
   return Object.keys(petOrder);
 });
-const scopedPets = computed(() => pets.value.filter((pet) => !account.value || pet.accountId === account.value));
+const scopedPets = computed(() =>
+  pets.value.filter((pet) => !account.value || pet.accountId === account.value),
+);
 const scopedGear = computed(() =>
   data.value.equipment.filter((item) => !account.value || item.accountId === account.value),
 );
@@ -108,7 +117,7 @@ const visible = computed<Asset[]>(() => {
   if (category.value === "装备")
     return scopedGear.value.filter((item) => (!filter.value || item.slot === filter.value) && match(item));
   const rows = scopedPets.value.filter((pet) => (category.value !== "神兽" || pet.beastType) && match(pet));
-  const metric = petOrder[filter.value as keyof typeof petOrder];
+  const metric = sortKey.value;
   return metric ? rows.sort((a, b) => (b[metric] ?? 0) - (a[metric] ?? 0)) : rows;
 });
 const skillList = computed(() => skillLibrary(scopedPets.value));
@@ -120,9 +129,13 @@ const skills = computed(() =>
       (!account.value || usage.value.has(row.name)) &&
       matches(
         query.value,
-        [row.name, row.type, row.note, row.certainty, ...(usage.value.get(row.name) ?? []).map(identifier)].join(
-          " ",
-        ),
+        [
+          row.name,
+          row.type,
+          row.note,
+          row.certainty,
+          ...(usage.value.get(row.name) ?? []).map(identifier),
+        ].join(" "),
       ),
   ),
 );
@@ -137,11 +150,22 @@ const photos = computed(() =>
       (row) =>
         (!account.value || row.accountId === account.value) &&
         (!filter.value || kinds[row.kind] === filter.value) &&
-        matches(query.value, [caption(row), kinds[row.kind], row.capturedAt, row.file, oldGem(row)].join(" ")),
+        matches(
+          query.value,
+          [caption(row), kinds[row.kind], row.capturedAt, row.file, oldGem(row)].join(" "),
+        ),
     )
     .sort((a, b) => b.capturedAt.localeCompare(a.capturedAt)),
 );
 const photoIndex = computed(() => photos.value.findIndex((row) => row.id === photo.value?.id));
+const dates = computed(() => {
+  const groups = new Map<string, EvidenceSource[]>();
+  for (const row of photos.value) {
+    if (!groups.has(row.capturedAt)) groups.set(row.capturedAt, []);
+    groups.get(row.capturedAt)!.push(row);
+  }
+  return groups;
+});
 const count = computed(() =>
   category.value === "技能"
     ? skills.value.length
@@ -207,68 +231,78 @@ function compare(ids: string[]) {
     <header class="page-head">
       <div>
         <h1>资产档案</h1>
-        <p>
-          {{ account || "全部账号" }} · {{ scopedPets.length }} 只宠物，含
-          {{ scopedPets.filter((row) => row.beastType).length }} 只神兽 · {{ scopedGear.length }} 件装备
-        </p>
       </div>
       <div class="actions">
         <button v-if="draftText || draft.selectedIds.length" class="btn" @click="showDraft = true">
           <Files :size="16" />旧版发布草稿
         </button>
-        <div v-if="list" class="switch" aria-label="显示方式">
-          <button :aria-pressed="album" @click="album = true" aria-label="图册视图">
-            <LayoutGrid :size="17" /><span>图册</span>
+        <div v-if="list" class="switch tabs" aria-label="显示方式">
+          <button
+            :class="{ active: album }"
+            :aria-pressed="album"
+            @click="album = true"
+            aria-label="图册视图"
+          >
+            <Backpack :size="17" /><span>背包</span>
           </button>
-          <button :aria-pressed="!album" @click="album = false" aria-label="列表视图">
+          <button
+            :class="{ active: !album }"
+            :aria-pressed="!album"
+            @click="album = false"
+            aria-label="列表视图"
+          >
             <Rows3 :size="17" /><span>列表</span>
           </button>
         </div>
       </div>
     </header>
     <section class="collection">
-      <div class="panel catalogue-head">
+      <div class="catalogue-head">
         <div class="tabs categories" aria-label="档案分类">
           <button
             v-for="kind in categories"
             :key="kind"
             :class="{ active: kind === category }"
+            :aria-label="kind"
             :aria-pressed="kind === category"
             @click="switchTo(kind)"
           >
             <component :is="symbols[kind]" :size="17" aria-hidden="true" />{{ kind }}
           </button>
         </div>
+        <label class="search">
+          <Search :size="17" />
+          <input
+            v-model="query"
+            type="search"
+            aria-label="搜索档案"
+            :placeholder="category === '原图' ? '搜索原图' : '搜索档案'"
+          />
+        </label>
         <div class="filters">
-          <select v-model="account" aria-label="筛选账号">
-            <option value="">全部账号</option>
-            <option v-for="id in accountIds" :key="id">{{ id }}</option>
-          </select>
-          <select v-model="filter" aria-label="排序或筛选">
-            <option value="">
-              {{ list && category !== "装备" ? "默认顺序" : category === "装备" ? "全部部位" : "全部类型" }}
-            </option>
-            <option v-for="option in options" :key="option" :value="option">
-              {{ option }}{{ list && category !== "装备" ? "从高到低" : "" }}
-            </option>
-          </select>
-          <label class="search"
-            ><Search :size="17" />
-            <input
-              v-model="query"
-              type="search"
-              aria-label="搜索档案"
-              :placeholder="category === '原图' ? '搜索名称、日期或文件名' : '搜索名称、属性或技能'"
-            />
+          <label>
+            <select v-model="account" aria-label="筛选账号">
+              <option value="">全部账号</option>
+              <option v-for="id in accountIds" :key="id">{{ id }}</option>
+            </select>
+            <ChevronDown :size="15" aria-hidden="true" />
           </label>
+          <label>
+            <select v-model="filter" aria-label="排序或筛选">
+              <option value="">
+                {{ list && category !== "装备" ? "默认顺序" : category === "装备" ? "全部部位" : "全部类型" }}
+              </option>
+              <option v-for="option in options" :key="option" :value="option">
+                {{ option }}{{ list && category !== "装备" ? "从高到低" : "" }}
+              </option>
+            </select>
+            <ChevronDown :size="15" aria-hidden="true" />
+          </label>
+          <span aria-live="polite" class="counter"
+            >共 <b>{{ count }}</b>
+            {{ category === "装备" ? "件" : list ? "只" : category === "原图" ? "张" : "项" }}</span
+          >
         </div>
-      </div>
-      <div class="summary">
-        <span aria-live="polite" class="counter"
-          >{{ category }} <b>{{ count }}</b></span
-        >
-        <span v-if="list && !chosen.length" class="muted"><Columns2 :size="16" />勾选两项及以上进行对比</span>
-        <span v-else-if="category === '技能' && account" class="muted">当前账号已掌握</span>
       </div>
       <div v-if="chosen.length && list" class="tray">
         <div class="picked-icons">
@@ -276,34 +310,51 @@ function compare(ids: string[]) {
         </div>
         <span>已选 {{ chosen.length }} 项</span>
         <button class="btn small" @click="chosen = []"><X :size="14" />清空</button>
-        <button class="btn primary small" :disabled="chosen.length < 2" @click="compare(chosen)">开始对比</button>
+        <button class="btn primary small" :disabled="chosen.length < 2" @click="compare(chosen)">
+          开始对比
+        </button>
       </div>
       <div v-if="!count" class="empty">
+        <Search :size="26" />
         <p>没有符合条件的{{ category }}</p>
         <button class="btn" @click="reset">清除筛选</button>
       </div>
       <div v-else-if="category === '技能'" class="skills">
-        <button v-for="row in skills" :key="row.type + row.name" class="skill" @click="skill = row">
-          <img v-if="row.icon" :src="publicAsset(row.icon)" width="42" height="42" alt="" loading="lazy" />
-          <span
-            ><b>{{ row.name }}</b
-            ><small>{{ row.type }} · {{ usage.get(row.name)?.length ?? 0 }} 只</small></span
-          >
+        <button
+          v-for="row in skills"
+          :key="row.type + row.name"
+          class="skill"
+          :title="row.type + ' · ' + row.name"
+          @click="skill = row"
+        >
+          <img v-if="row.icon" :src="publicAsset(row.icon)" width="54" height="54" alt="" loading="lazy" />
+          <span>
+            <b>{{ row.name }}</b>
+            <small>{{ row.type }} · {{ usage.get(row.name)?.length ?? 0 }} 只</small>
+          </span>
         </button>
       </div>
       <div v-else-if="category === '原图'" class="gallery">
-        <button v-for="row in photos" :key="row.id" @click="photo = row">
-          <img :src="publicAsset(row.sourcePath)" loading="lazy" :alt="row.file" />
-          <span>{{ caption(row) }}</span>
-          <small>{{ row.capturedAt }} <Maximize2 :size="14" /></small>
-        </button>
+        <section v-for="[date, shots] in dates" :key="date">
+          <h2>
+            {{ date }}<small>{{ shots.length }} 张</small>
+          </h2>
+          <div class="photos">
+            <button v-for="row in shots" :key="row.id" @click="photo = row">
+              <img :src="publicAsset(row.sourcePath)" loading="lazy" :alt="row.file" />
+              <span>{{ caption(row) }} <Maximize2 :size="14" /></span>
+            </button>
+          </div>
+        </section>
       </div>
       <Album
         v-else-if="album"
         v-model="chosen"
         :items="visible"
         :filter="filter"
+        :metric="sortKey"
         @open="open"
+        @skill="(name) => (skill = skillList.rows.find((row) => row.name === skillName(name)))"
         @history="
           (id) => {
             open(id);
@@ -311,58 +362,71 @@ function compare(ids: string[]) {
           }
         "
       />
-      <div v-else class="panel asset-list">
-        <div v-for="item in visible" :key="item.id" class="row" :class="{ selected: chosen.includes(item.id) }">
+      <div v-else class="asset-list" :class="{ gear: category === '装备' }">
+        <div class="list-head">
+          <span class="choose" aria-hidden="true"><Columns2 :size="15" /></span>
+          <span>档案</span>
+          <template v-if="category === '装备'">
+            <span>宝石</span><span>镶嵌进度</span><span>特技与特效</span>
+          </template>
+          <button
+            v-for="label in category === '装备' ? [] : statColumns"
+            :key="label"
+            :aria-pressed="filter === label"
+            @click="filter = filter === label ? '' : label"
+          >
+            {{ label }}<ArrowDown v-if="filter === label" :size="13" />
+          </button>
+        </div>
+        <div
+          v-for="item in visible"
+          :key="item.id"
+          class="row"
+          :class="{ selected: chosen.includes(item.id) }"
+        >
           <label class="choose">
-            <input v-model="chosen" type="checkbox" :value="item.id" :aria-label="'对比 ' + identifier(item)" />
+            <input
+              v-model="chosen"
+              type="checkbox"
+              :value="item.id"
+              :aria-label="'对比 ' + identifier(item)"
+            />
           </label>
           <button class="open" :aria-label="'查看 ' + identifier(item)" @click="open(item.id)">
-            <Portrait :asset="item" />
             <span class="identity">
-              <b>{{ item.name }}</b>
-              <small>{{ nameplate(item) }} · {{ "gem" in item ? item.type : item.role.primary }}</small>
+              <Portrait :asset="item" />
+              <span>
+                <b>{{ item.name }}</b>
+                <small
+                  >{{ item.accountId }} · {{ nameplate(item)
+                  }}<span> · {{ "gem" in item ? item.type : item.role.primary }}</span></small
+                >
+              </span>
             </span>
-            <Account :id="item.accountId" />
-            <span v-if="'gem' in item" class="metrics gear">
+            <template v-if="'gem' in item">
               <span
-                ><small>{{ item.gem.name }}</small
-                >{{ formatGemLevel(item.gem.level) }}</span
+                >{{ item.gem.name }}<small>{{ formatGemLevel(item.gem.level) }}</small></span
               >
-              <span><small>镶嵌进度</small>{{ gemProgress(item.gem) }}</span>
-              <span><small>特技与特效</small>{{ item.effects.join("、") || "—" }}</span>
-            </span>
-            <span v-else class="metrics" :data-sort="filter">
-              <span><small>天资</small>{{ item.talent ?? "—" }}</span>
-              <span><small>攻击</small>{{ item.attack }}</span>
-              <span><small>灵力</small>{{ item.spirit }}</span>
-              <span><small>速度</small>{{ item.speed }}</span>
-              <span><small>防御</small>{{ item.defense }}</span>
-              <span><small>气血</small>{{ item.hp }}</span>
-              <span><small>技能数</small>{{ item.skillCount }}</span>
-            </span>
-            <ChevronRight class="chevron" :size="18" />
+              <span>{{ gemProgress(item.gem) }}</span>
+              <span>{{ item.effects.join("、") || "—" }}</span>
+            </template>
+            <template v-else>
+              <span v-for="label in statColumns" :key="label" :class="{ ranked: label === filter }">{{
+                item[petOrder[label]] ?? "—"
+              }}</span>
+            </template>
           </button>
         </div>
       </div>
     </section>
 
-    <Modal v-if="detail" :title="identifier(detail)" :width="700" @close="leaveEditor()">
+    <Modal v-if="detail" :title="identifier(detail)" :width="960" @close="leaveEditor()">
       <div ref="tabBar" class="tabs detail-tabs">
         <button v-for="tab in tabs" :key="tab" :class="{ active: tab === panel }" @click="leaveEditor(tab)">
           {{ tab }}
         </button>
       </div>
-      <template v-if="panel === '详情'">
-        <div class="detail-cover">
-          <Portrait :asset="detail" />
-          <div>
-            <strong>{{ detail.name }} · {{ "gem" in detail ? detail.slot : detail.role.primary }}</strong>
-            <p>{{ "gem" in detail ? detail.type : detail.meta }}</p>
-          </div>
-          <button @click="panel = '成长历史'"><Images :size="16" />原图 {{ imagesOf(detail).length }}</button>
-        </div>
-        <AssetFacts :asset="detail" />
-      </template>
+      <AssetFacts v-if="panel === '详情'" :asset="detail" show-evidence />
       <History v-else-if="panel === '成长历史'" :asset="detail" />
       <Editor
         v-else-if="panel === '编辑档案'"
@@ -391,7 +455,12 @@ function compare(ids: string[]) {
     <Modal v-if="showDraft" title="旧版发布草稿" :width="680" @close="showDraft = false">
       <p class="muted">{{ draft.options.title }} · 已选 {{ draft.selectedIds.length }} 项</p>
       <div class="linked">
-        <button v-for="item in fromIds(draft.selectedIds)" :key="item.id" class="btn small" @click="open(item.id)">
+        <button
+          v-for="item in fromIds(draft.selectedIds)"
+          :key="item.id"
+          class="btn small"
+          @click="open(item.id)"
+        >
           {{ identifier(item) }}
         </button>
       </div>
@@ -407,7 +476,7 @@ function compare(ids: string[]) {
       <p class="muted">已掌握此技能的宠物 · {{ usage.get(skill.name)?.length ?? 0 }} 只</p>
       <div class="linked">
         <button v-for="pet in usage.get(skill.name)" :key="pet.id" class="btn small" @click="open(pet.id)">
-          {{ identifier(pet) }}
+          <Portrait :asset="pet" />{{ identifier(pet) }}
         </button>
       </div>
     </Modal>
@@ -438,7 +507,11 @@ function compare(ids: string[]) {
         >
           <ArrowRight :size="16" />
         </button>
-        <button v-if="shotOwners.has(photo.id)" class="btn primary" @click="open(shotOwners.get(photo.id)!.id)">
+        <button
+          v-if="shotOwners.has(photo.id)"
+          class="btn primary"
+          @click="open(shotOwners.get(photo.id)!.id)"
+        >
           查看档案
         </button>
       </template>
@@ -447,536 +520,547 @@ function compare(ids: string[]) {
 </template>
 
 <style scoped>
-.archive,
-.collection,
-.catalogue-head,
-.filters,
-.asset-list {
+.archive {
+  --archive-top: 6px;
   min-width: 0;
 }
-.catalogue-head.panel {
-  padding: 14px;
-}
-.switch {
-  display: flex;
-  gap: 3px;
-  padding: 4px;
-  border-radius: 12px;
+.collection {
+  container: collection / inline-size;
   background: var(--paper);
+  min-width: 0;
+  border-radius: var(--radius);
   border: 1px solid var(--line);
+  --pad: 12px;
+}
+.collection:has(.tray) {
+  --archive-offset: 57px;
 }
 .switch button,
-.categories button,
-.summary > span,
-.detail-cover button,
-.photo span {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-}
-.switch button {
-  font-size: 14px;
-  color: var(--muted);
-  padding: 8px 14px;
-  border-radius: 8px;
-}
-.switch [aria-pressed="true"] {
-  color: var(--accent);
-  background: var(--soft);
-  font-weight: 600;
-}
-.categories.tabs {
-  background: none;
-  padding: 0;
-}
-.categories.tabs button {
-  padding: 11px 15px;
-  font-weight: 600;
-}
-.categories.tabs button.active {
-  background: #124f44;
-  color: #fff;
-}
-.summary .counter {
-  gap: 9px;
-  font-size: 17px;
-}
-.counter b {
-  font-size: 13px;
-  padding: 1px 8px;
-  border-radius: 6px;
-  color: var(--accent);
-  background: #dceee5;
-}
-.picked-icons {
-  display: flex;
-  padding-left: 10px;
-  --portrait: 32px;
-}
-.picked-icons > * {
-  margin-left: -10px;
-  box-shadow: 0 0 0 2px var(--paper);
-}
-.detail-cover {
-  --portrait: 66px;
-  display: flex;
-  gap: 16px;
-  align-items: center;
-  padding: 18px;
-  margin-bottom: 22px;
-  border-radius: 14px;
-  background: #133f37;
-  color: #fff;
-}
-.detail-cover strong {
-  font-size: 18px;
-}
-.detail-cover p {
-  margin-top: 4px;
-  font-size: 13px;
-  color: #d1e5da;
-}
-.detail-cover button {
-  flex: none;
-  margin-left: auto;
-  color: #f2d9a1;
-  padding: 8px;
-}
-.catalogue-head,
-.filters,
-.summary,
-.tray,
-.skill,
-.row,
-.linked {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.catalogue-head,
-.summary {
-  justify-content: space-between;
-}
 .categories,
-.detail-tabs {
-  flex: none;
-}
 .categories button,
-.detail-tabs button {
-  white-space: nowrap;
+.filters,
+.tray,
+.picked-icons,
+.skill,
+.linked,
+.identity,
+.photos span,
+.photo span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
-.detail-tabs {
-  margin-bottom: 20px;
+.catalogue-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: var(--pad);
+}
+.categories {
+  gap: 3px;
+  flex-shrink: 0;
+}
+.categories button {
+  font-size: 16px;
+  justify-content: center;
+  padding-inline: 16px;
 }
 .search {
   position: relative;
   min-width: 0;
+  flex: 1;
+  max-width: 330px;
+  margin-left: auto;
 }
 .search svg {
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
-  left: 12px;
+  left: 11px;
   color: var(--muted);
 }
-.search input {
+.search input[type="search"] {
   width: 100%;
-  padding-left: 37px;
+  padding-left: 35px;
+  font-size: 14px;
+  background: var(--wash);
+}
+.filters {
+  gap: 10px;
+  font-size: 14px;
+}
+.filters label {
+  position: relative;
+  min-width: 0;
+}
+.filters label svg {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  right: 9px;
+  pointer-events: none;
+  color: var(--muted);
 }
 .filters select {
-  width: auto;
+  appearance: none;
+  background: var(--wash);
+  padding: 8px 30px 8px 12px;
+  min-width: 0;
+  font-size: 14px;
 }
-.summary {
-  margin: 19px 0 13px;
-  font-size: 13px;
+.counter {
+  color: var(--muted);
+  margin-left: 4px;
+  white-space: nowrap;
 }
-.summary > span:first-child {
-  font-weight: 600;
+.counter b {
+  color: var(--ink);
 }
 .tray {
   position: sticky;
-  top: 86px;
-  z-index: 2;
-  padding: 9px 12px;
-  border-radius: 10px;
-  background: var(--soft);
-  color: var(--accent);
-  margin-bottom: 12px;
-  border: 1px solid #bfdbce;
-  box-shadow: 0 6px 15px #163e3312;
+  top: var(--archive-top);
+  z-index: 4;
+  padding: 10px var(--pad);
+  border-top: 1px solid var(--line);
+  background: var(--wash);
+  color: var(--ink);
 }
-.tray span {
+.tray > span {
   margin-right: auto;
   font-size: 14px;
   font-weight: 600;
 }
-.row {
-  gap: 4px;
-  border-bottom: 1px solid var(--line);
+.picked-icons {
+  padding-left: 10px;
+  --portrait: 32px;
+  gap: 0;
 }
-.row:last-child {
-  border: none;
-}
-.row.selected {
-  background: var(--soft);
-}
-.choose {
-  display: grid;
-  place-items: center;
-  min-height: 44px;
-  width: 36px;
-  flex: none;
-  cursor: pointer;
-}
-.choose input {
-  width: 17px;
-  height: 17px;
-  margin: 0;
-  cursor: pointer;
-  accent-color: var(--accent);
-}
-.open,
-.skills button,
-.gallery button {
-  border: 0;
-  background: transparent;
-  color: inherit;
-  text-align: left;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-}
-.open {
-  width: 100%;
-  display: grid;
-  grid-template-columns: 50px 160px 82px minmax(0, 1fr) 18px;
-  gap: 18px;
-  align-items: center;
-  padding: 15px 6px;
-}
-.identity {
-  display: grid;
-  gap: 3px;
-}
-.identity b {
-  font-size: 16px;
-}
-small {
-  font-size: 12px;
-  color: var(--muted);
-  font-weight: 400;
-  line-height: 1.55;
-  display: block;
-}
-.metrics {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 8px;
-  font-weight: 600;
-  font-size: 15px;
-  font-variant-numeric: tabular-nums;
-}
-.metrics.gear {
-  grid-template-columns: 1fr 1fr 1.3fr;
-}
-.metrics small {
-  margin-bottom: 3px;
-}
-.chevron {
-  color: var(--muted);
+.picked-icons > * {
+  margin-left: -10px;
+  box-shadow: 0 0 0 2px var(--paper);
 }
 .empty {
+  display: grid;
+  justify-items: center;
+  gap: 15px;
   text-align: center;
   color: var(--muted);
-  padding: 64px 0;
+  padding: 66px 0;
+  border-top: 1px solid var(--line);
 }
-.empty p {
-  margin-bottom: 12px;
+small {
+  display: block;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+  font-weight: 400;
 }
 .skills {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
-  gap: 10px;
-}
-.skills button,
-.gallery button {
-  background: var(--paper);
-  border: 1px solid var(--line);
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  margin: 0 var(--pad) var(--pad);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--inset);
+  background: var(--pet);
+  padding: 12px 5px;
+  gap: 5px;
+  max-height: clamp(380px, 60dvh, 622px);
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 .skill {
-  padding: 14px 12px;
-  border-radius: 10px;
+  padding: 14px;
+  gap: 12px;
+  text-align: left;
   font-size: 14px;
 }
 .skill img {
-  border-radius: 9px;
+  border-radius: 3px;
+  box-shadow:
+    0 0 0 2px var(--track),
+    0 1px 0 3px var(--wash);
+}
+.skills button {
+  flex-direction: column;
+  justify-content: center;
+  text-align: center;
+  padding: 8px 0;
+  gap: 7px;
+  font-size: 13px;
+  border-radius: 8px;
+}
+.skills small {
+  font-size: 11px;
 }
 .gallery {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(212px, 1fr));
-  gap: 22px 16px;
-  margin-top: 16px;
+  padding: 0 var(--pad) 28px;
 }
-.gallery button {
-  font-size: 14px;
-  font-weight: 600;
-  padding: 0 0 12px;
-  border-radius: 14px;
-  overflow: hidden;
-}
-.gallery button span,
-.gallery button small {
+.gallery h2 {
   display: flex;
-  align-items: center;
+  align-items: baseline;
+  gap: 10px;
+  padding: 20px 0 14px;
+  border-top: 1px solid var(--line);
+  font-size: 17px;
+}
+.gallery section + section {
+  margin-top: 22px;
+}
+.gallery h2 small {
+  font-size: 13px;
+}
+.photos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(224px, 1fr));
+  gap: 23px 18px;
+}
+.photos button {
+  text-align: left;
+  display: grid;
+  min-width: 0;
+  font-size: 14px;
+  gap: 9px;
+}
+.photos span {
   justify-content: space-between;
-  margin: 4px 12px 0;
 }
-.gallery button small svg {
-  color: var(--accent);
-}
-.gallery img {
-  aspect-ratio: 1.5;
+.photos img {
   width: 100%;
+  aspect-ratio: 1.5;
   object-fit: contain;
-  background: var(--bg);
-  border-radius: 0;
-  margin-bottom: 5px;
+  border-radius: calc(var(--radius) * 0.75);
+  background: var(--wash);
 }
 .linked {
   flex-wrap: wrap;
   margin: 12px 0;
+  --portrait: 30px;
 }
 .photo {
   display: grid;
-  gap: 12px;
-  text-decoration: none;
-  color: #f1d599;
-  padding: 14px;
-  border-radius: 14px;
-  background: #122e2a;
+  gap: 14px;
   margin-bottom: 8px;
 }
 .photo span {
-  padding: 4px;
   font-size: 14px;
 }
 .photo time {
+  color: var(--muted);
   margin-right: auto;
-  color: #d1e5da;
 }
 .photo img {
   max-width: 100%;
   max-height: 56dvh;
   min-width: 0;
-  border-radius: 7px;
+  border-radius: var(--radius);
   justify-self: center;
+}
+.asset-list {
+  --choice: 52px;
+  --fields: minmax(200px, 1.65fr) repeat(7, minmax(0, 1fr));
+  --portrait: 44px;
+}
+.asset-list.gear {
+  --fields: minmax(200px, 1.25fr) repeat(2, minmax(0, 1fr)) minmax(0, 1.5fr);
+}
+.list-head,
+.row,
+.open {
+  display: grid;
+  align-items: center;
+  text-align: left;
+}
+.list-head,
+.row {
+  border-top: 1px solid var(--line);
+  padding-right: var(--pad);
+}
+.list-head {
+  position: sticky;
+  top: calc(var(--archive-top) + var(--archive-offset, 0px));
+  z-index: 2;
+  background: var(--wash);
+  color: var(--muted);
+  font-size: 13px;
+  grid-template-columns: var(--choice) var(--fields);
+}
+.list-head button {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 43px;
+}
+.ranked,
+.list-head button[aria-pressed="true"] {
+  color: var(--ink);
+  font-weight: 650;
+}
+.row {
+  grid-template-columns: var(--choice) minmax(0, 1fr);
+}
+.row.selected {
+  background: var(--selected);
+  box-shadow: inset 0 0 0 1px var(--select-line);
+}
+.choose {
+  display: grid;
+  place-items: center;
+  min-height: 42px;
+}
+label.choose,
+.choose input {
+  cursor: pointer;
+}
+.open {
+  grid-template-columns: var(--fields);
+  min-width: 0;
+  padding: 11px 0;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.open > span {
+  padding-right: 5px;
+}
+.identity {
+  gap: 11px;
+}
+.identity b {
+  font-size: 16px;
+  font-family: var(--font-display);
+}
+.detail-tabs {
+  margin-bottom: 22px;
 }
 @media (hover: hover) {
   .row:not(.selected):hover,
   .skills button:hover {
-    background: var(--bg);
+    background: var(--wash);
   }
+  .categories button:hover,
+  .list-head button:hover,
   .open:hover .identity b,
   .gallery button:hover {
-    color: var(--accent);
+    color: var(--ink);
   }
 }
-@media (max-width: 1120px) {
+@media (max-width: 760px) {
+  .switch button {
+    gap: 4px;
+    font-size: 13px;
+    padding-inline: 8px;
+  }
+  .archive .page-head {
+    gap: 5px;
+  }
+  .archive .actions {
+    gap: 5px;
+  }
+  .detail-tabs {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 0.72fr repeat(3, minmax(0, 1fr));
+    gap: 0;
+    margin-bottom: 14px;
+  }
+  .detail-tabs button {
+    font-size: 14px;
+    padding-inline: 0;
+    min-width: 0;
+    min-height: 40px;
+  }
+}
+@container collection (max-width:1040px) {
+  .categories button {
+    font-size: 14px;
+    padding-inline: 10px;
+    gap: 4px;
+  }
+  .counter {
+    display: none;
+  }
+}
+@container collection (max-width:868px) {
   .catalogue-head {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 14px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
   }
   .categories {
-    align-self: flex-start;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-column: 1/-1;
+    gap: 2px;
+  }
+  .categories button {
+    font-size: 15px;
+    padding: 6px 0;
+    gap: 6px;
   }
   .search {
-    flex: 1;
+    max-width: none;
+    margin: 0;
   }
-  .open {
-    grid-template-columns: 50px 140px 72px minmax(0, 1fr) 18px;
-    gap: 12px;
-  }
-  .metrics > span:nth-child(n + 6) {
-    display: none;
-  }
-  .metrics {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-  }
-}
-@media (max-width: 900px) {
-  .open {
-    --portrait: 42px;
-    grid-template-columns: 42px minmax(0, 1fr) max-content 18px;
-    gap: 10px;
-  }
-  .metrics {
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
-  .open .metrics > span:nth-child(n + 6) {
+  .counter {
     display: block;
   }
-  .metrics {
-    grid-template-columns: repeat(7, minmax(0, 1fr));
-    font-size: 14px;
-  }
-  .choose {
-    align-self: start;
-    margin-top: 15px;
-  }
 }
-@media (max-width: 650px) {
-  .archive .page-head {
-    position: relative;
+@container collection (max-width:776px) {
+  .asset-list {
+    --fields: minmax(170px, 2fr) repeat(5, minmax(0, 1fr));
+    --choice: 42px;
   }
-  .switch {
-    position: absolute;
-    top: -4px;
-    right: 0;
-    padding: 2px;
-  }
-  .switch button {
-    width: 38px;
-    height: 36px;
-    padding: 0;
-  }
-  .switch button span {
+  .asset-list:not(.gear) .list-head > :nth-child(n + 8),
+  .asset-list:not(.gear) .open > :nth-child(n + 7) {
     display: none;
   }
-  .archive .page-head p {
-    margin-top: 10px;
+  .identity small span {
+    display: none;
   }
-  .catalogue-head.panel {
-    padding: 10px;
-    gap: 10px;
+}
+@container collection (max-width: 590px) {
+  .catalogue-head {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr);
+    gap: 6px;
   }
-  .categories.tabs button {
-    flex-direction: column;
-    padding: 7px 0;
-    gap: 3px;
-    min-height: 50px;
-    font-size: 13px;
+  .categories button {
+    font-size: 14px;
+    gap: 4px;
   }
-  .detail-cover {
-    --portrait: 50px;
-    padding: 12px;
-    gap: 10px;
+  .filters {
+    gap: 5px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .detail-cover strong {
-    font-size: 15px;
+  .filters label svg {
+    right: 5px;
   }
-  .detail-cover button {
-    flex-direction: column;
-    padding: 3px;
-    font-size: 12px;
+  .filters select {
+    width: 100%;
+    padding-inline: 5px 19px;
   }
-  .detail-cover p {
-    font-size: 12px;
+  .search input[type="search"] {
+    padding-left: 26px;
+    padding-right: 4px;
   }
-  .photo {
-    padding: 7px;
+  .search svg {
+    left: 6px;
+  }
+  .counter {
+    display: none;
   }
   .picked-icons > :nth-child(n + 3) {
     display: none;
   }
-  .filters {
-    display: grid;
-    grid-template-columns: 1fr 1.18fr;
-  }
-  .filters select,
-  .search input {
-    font-size: 16px;
-    width: 100%;
-    min-width: 0;
-  }
-  .search {
-    grid-column: 1 / -1;
-    grid-row: 1;
-  }
-  .categories,
-  .detail-tabs {
-    width: 100%;
-    display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 2px;
-  }
-  .detail-tabs {
-    grid-template-columns: 0.72fr repeat(3, minmax(0, 1fr));
-  }
-  .categories button,
-  .detail-tabs button {
-    font-size: 14px;
-    padding-inline: 0;
-    justify-content: center;
-    min-width: 0;
-    min-height: 40px;
-  }
-  .summary {
-    margin-top: 16px;
-  }
   .tray {
-    top: 70px;
     gap: 6px;
-    padding: 6px;
-    font-size: 13px;
+    padding: 7px;
   }
   .tray .btn {
     padding-inline: 9px;
   }
-  .skills,
-  .gallery {
+  .photos {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .skill {
-    padding: 11px 7px;
-    gap: 7px;
+    padding: 12px 10px;
+    gap: 8px;
     font-size: 13px;
+  }
+  .skills {
+    grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+    gap: 3px;
+  }
+  .skills button {
+    font-size: 12px;
+  }
+  .skills small {
+    font-size: 10px;
   }
   .skill img {
     width: 36px;
     height: 36px;
   }
-  .gallery {
+  .photos {
     gap: 14px 10px;
   }
-  .gallery button {
-    font-size: 13px;
+  .photos button {
+    font-size: 12px;
   }
-  .choose {
-    width: 30px;
-    margin-left: -6px;
+  .asset-list {
+    --portrait: 35px;
+    --fields: minmax(125px, 2.2fr) repeat(3, minmax(0, 1fr));
+    --choice: 34px;
   }
-  .open {
-    padding-inline: 0;
-    gap: 8px;
-    font-size: 13px;
+  .asset-list.gear {
+    --fields: minmax(122px, 2fr) minmax(0, 1fr) minmax(0, 1.2fr);
   }
-  .metrics {
-    margin-top: 4px;
-    margin-left: -26px;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-  .open .metrics > span:nth-child(n + 5) {
+  .asset-list .list-head > :nth-child(n + 6),
+  .asset-list .open > :nth-child(n + 5),
+  .gear .list-head > :nth-child(5),
+  .gear .open > :nth-child(4) {
     display: none;
   }
-  .open .metrics:is([data-sort="防御"], [data-sort="气血"], [data-sort="技能数"]) > span:nth-child(4) {
-    display: none;
+  .list-head,
+  .row {
+    padding-right: 4px;
   }
-  .open .metrics[data-sort="防御"] > span:nth-child(5),
-  .open .metrics[data-sort="气血"] > span:nth-child(6),
-  .open .metrics[data-sort="技能数"] > span:nth-child(7) {
-    display: block;
+  .list-head button {
+    gap: 1px;
   }
-  .metrics.gear {
-    grid-template-columns: 1fr 1.15fr 1.1fr;
+  .open,
+  .list-head {
     font-size: 13px;
+  }
+  .identity {
+    gap: 6px;
+  }
+  .identity b {
+    font-size: 14px;
   }
 }
-@media (max-width: 380px) {
-  .picked-icons {
+@container collection (max-width: 410px) {
+  .categories button svg {
     display: none;
+  }
+}
+@container collection (max-width: 350px) {
+  .counter,
+  .picked-icons,
+  .identity :deep(.portrait) {
+    display: none;
+  }
+  .filters label svg {
+    display: none;
+  }
+  .filters select {
+    padding-inline: 4px;
+    text-align: center;
+  }
+  .asset-list {
+    --fields: minmax(88px, 1.8fr) repeat(3, minmax(0, 1fr));
+  }
+  .asset-list.gear {
+    --fields: minmax(90px, 1.45fr) minmax(0, 1fr) minmax(0, 1.15fr);
+  }
+}
+@media (max-width: 760px) {
+  .collection {
+    --pad: 7px;
+  }
+  .archive {
+    gap: 8px;
+  }
+}
+@media (max-width: 450px) {
+  .switch button span {
+    display: none;
+  }
+  .archive .actions .btn {
+    font-size: 12px;
+    padding-inline: 6px;
+    min-height: 36px;
   }
 }
 </style>

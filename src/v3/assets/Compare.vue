@@ -5,19 +5,28 @@ import Portrait from "./Portrait.vue";
 
 const props = defineProps<{ items: Asset[] }>();
 const onlyDifferent = ref(false);
-const rows = computed(() => comparison(props.items).filter((row) => !onlyDifferent.value || row.differs));
+const attributes = computed(() => comparison(props.items));
+const differences = computed(() => attributes.value.filter((row) => row.differs));
+const rows = computed(() => (onlyDifferent.value ? differences.value : attributes.value));
 </script>
 
 <template>
-  <label><input v-model="onlyDifferent" type="checkbox" />仅看不同项</label>
+  <div class="controls">
+    <span>{{ items.length }} 份档案 · {{ differences.length }} 项不同</span>
+    <label><input v-model="onlyDifferent" type="checkbox" />仅看不同项</label>
+  </div>
   <div class="comparison">
     <table>
       <thead>
         <tr>
           <th scope="col">属性</th>
           <th v-for="item in items" :key="item.id" scope="col">
-            <Portrait :asset="item" />
-            {{ item.name }}<small>{{ item.accountId }} · {{ nameplate(item) }}</small>
+            <div class="profile">
+              <Portrait :asset="item" />
+              <span
+                >{{ item.name }}<small>{{ item.accountId }} · {{ nameplate(item) }}</small></span
+              >
+            </div>
           </th>
         </tr>
       </thead>
@@ -33,23 +42,39 @@ const rows = computed(() => comparison(props.items).filter((row) => !onlyDiffere
 </template>
 
 <style scoped>
+.controls,
+.profile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.controls {
+  justify-content: space-between;
+  margin-bottom: 15px;
+  font-size: 14px;
+}
+.controls span {
+  color: var(--muted);
+}
 label {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  margin-bottom: 14px;
+  white-space: nowrap;
   cursor: pointer;
 }
 input {
   width: 18px;
   height: 18px;
-  accent-color: var(--accent);
+  accent-color: var(--blue);
 }
 .comparison {
   overflow: auto;
   max-height: 59dvh;
   min-width: 0;
   overscroll-behavior: contain;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
 }
 table {
   width: 100%;
@@ -80,40 +105,51 @@ th:first-child {
 }
 thead th {
   --portrait: 48px;
-  background: #123f38;
-  color: #fff;
+  background: var(--bg);
+  color: var(--ink);
+  font-weight: 650;
+  padding-block: 14px;
   top: 0;
   left: auto;
   z-index: 2;
 }
-thead th :deep(.portrait) {
-  margin-bottom: 6px;
-}
-.comparison {
-  border-radius: 12px;
-  border: 1px solid var(--line);
-}
 .comparison tbody tr:hover td {
-  background: #f6faf6;
+  background: var(--soft);
 }
 thead th:first-child {
   left: 0;
   z-index: 3;
 }
-small {
-  color: #cbe2d8;
+small,
+p {
+  color: var(--muted);
   font-size: 12px;
   display: block;
+  font-weight: 400;
+}
+p {
+  padding: 14px;
 }
 .changed th {
-  color: var(--accent);
-  background: var(--soft);
+  color: var(--ink);
+  background: var(--selected);
+  font-weight: 600;
 }
 .changed td {
   font-weight: 600;
-  color: var(--accent);
+  background: color-mix(in srgb, var(--soft) 40%, var(--paper));
 }
 @media (max-width: 570px) {
+  .controls {
+    font-size: 13px;
+  }
+  .profile {
+    display: grid;
+    gap: 5px;
+  }
+  thead th {
+    --portrait: 38px;
+  }
   th,
   td {
     min-width: 103px;

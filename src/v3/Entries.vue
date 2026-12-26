@@ -8,6 +8,8 @@ import { stamp } from "./model";
 import { clock } from "./ledger/display";
 import { latest } from "./ledger/engine";
 import Account from "./Account.vue";
+import Portrait from "./assets/Portrait.vue";
+import { accounts } from "./accounts";
 import Modal from "./Modal.vue";
 
 const props = defineProps<{ mode: "inventory" | "record"; date: string; account?: AccountId }>();
@@ -232,8 +234,8 @@ function select(e: Event) {
         <div class="row header">
           <span>账号</span><span v-for="[key, label] in fields" :key="key">{{ label }}</span>
         </div>
-        <div v-for="id in accountIds" :key="id" class="row">
-          <Account :id="id" />
+        <div v-for="{ id, avatar } in accounts" :key="id" class="row">
+          <span class="role"><Portrait :asset="avatar" /><Account :id="id" /></span>
           <label v-for="[key, label] in fields" :key="key"
             ><span>{{ label }}</span>
             <input
@@ -338,7 +340,7 @@ small {
 }
 .row {
   display: grid;
-  grid-template-columns: 82px repeat(4, minmax(0, 1fr));
+  grid-template-columns: 105px repeat(4, minmax(0, 1fr));
   align-items: center;
   gap: 12px;
   padding: 9px 0;
@@ -352,7 +354,8 @@ small {
 }
 .sum {
   margin-right: auto;
-  font-size: 14px;
+  font-size: 16px;
+  color: var(--gold);
 }
 .negative {
   flex: 1;
@@ -361,14 +364,51 @@ small {
 .tabs button {
   flex: 1;
 }
+.role {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  --portrait: 33px;
+}
+.role .portrait {
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 0 0 2px #effbff;
+}
+.role .code {
+  gap: 0;
+}
+.role .code:before {
+  display: none;
+}
+.inventory {
+  display: grid;
+  gap: 5px;
+}
+.row {
+  padding: 6px 10px;
+  border-radius: 7px;
+}
+.row:not(.header) {
+  background: color-mix(in srgb, var(--wash) 53%, transparent);
+  box-shadow:
+    inset 0 1px #f3fbff90,
+    0 1px var(--line);
+}
+.row:not(.header):focus-within {
+  background: var(--selected);
+}
+.tabs button {
+  font-weight: 600;
+}
 @media (max-width: 660px) {
   .row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
-    padding: 14px 0;
+    padding: 10px;
     border-top: 1px solid var(--line);
   }
-  .row .code {
+  .row .role {
     grid-column: 1/-1;
   }
   .row label span {

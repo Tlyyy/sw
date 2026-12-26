@@ -71,7 +71,7 @@ async function save() {
           required
       /></label>
       <div class="both">
-        <h3>每号每周可投入多少</h3>
+        <h3>周预算来源</h3>
         <div class="tabs">
           <button
             v-for="o in options"
@@ -96,19 +96,20 @@ async function save() {
       /></label>
       <div class="both rates" :data-mode="mode">
         <div class="rate muted">
-          <span>账号</span><span>7 天所得</span><span>30 天所得</span><span>周预算</span>
+          <span>账号</span><span>7 天所得</span><span>30 天所得</span><span>每周可用</span>
         </div>
         <div v-for="row in accounts" :key="row.id" class="rate">
           <Account :id="row.id" />
           <span v-for="r in [row.short, row.long]" :key="r === row.short ? 7 : 30"
-            >{{ r.income === null ? "—" : amount(r.income) }}<small v-if="r.days">{{ r.days }} 天</small></span
+            >{{ r.income === null ? "—" : amount(r.income)
+            }}<small v-if="r.days">计 {{ r.days }} 天</small></span
           >
           <b class="positive">{{ !Number.isFinite(row.budget) ? "—" : amount(row.budget!) }}</b>
         </div>
       </div>
       <small class="both muted"
-        >单位为万银子。实际所得按已核算天数折算一周，负数按 0
-        投入。缺记录时保留空值。每号预算优先用于神兽，余款用于宝石。</small
+        >单位为万银子。以有记录的天数折算一周所得，负数按 0
+        计算，缺记录显示“—”。各号先养神兽，再用余款升级宝石。</small
       >
       <div class="both"><h3>每号每周预计获得</h3></div>
       <div class="both expected">
@@ -149,103 +150,100 @@ async function save() {
 </template>
 
 <style scoped>
-.budget {
+.budget,
+.expected {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
+  gap: 15px 16px;
+  font-size: 14px;
 }
 .budget label {
   display: grid;
-  gap: 8px;
-  font-size: 14px;
+  gap: 7px;
   min-width: 0;
+}
+.budget label:focus-within {
+  color: var(--blue);
 }
 .budget input,
 .budget select {
   width: 100%;
   min-width: 0;
+  font-variant-numeric: tabular-nums;
 }
 .both {
   grid-column: 1/-1;
 }
+.budget h3 {
+  font-size: 16px;
+  line-height: 1.5;
+}
 .tabs {
-  margin-top: 12px;
+  display: flex;
+  margin-top: 10px;
+}
+.tabs button {
+  flex: 1;
 }
 .budget small {
   font-size: 13px;
   line-height: 1.55;
 }
+.rates {
+  font-variant-numeric: tabular-nums;
+}
 .rate {
   display: grid;
-  grid-template-columns: 0.65fr repeat(3, 1fr);
-  gap: 6px;
-  padding: 9px 0;
-  align-items: center;
+  grid-template-columns: 0.81fr 1.2fr 1.2fr 0.86fr;
+  text-align: right;
+  align-items: stretch;
   border-bottom: 1px solid var(--line);
-  font-size: 14px;
+}
+.rate.muted {
+  font-size: 12px;
+  color: var(--muted);
+  background: var(--wash);
 }
 .rate > * {
   min-width: 0;
   overflow-wrap: anywhere;
-}
-.rate small {
-  font-size: 12px;
-  color: var(--muted);
-  margin-left: 6px;
-}
-.expected {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-}
-.budget .tabs {
-  display: flex;
-  width: 100%;
-}
-.tabs button {
-  flex: 1;
-}
-.rates {
-  border-radius: 12px;
-  border: 1px solid var(--line);
-  overflow: hidden;
-  font-variant-numeric: tabular-nums;
-}
-.rate {
-  padding: 10px 12px;
-  grid-template-columns: 0.86fr repeat(3, 1fr);
-  text-align: right;
-}
-.rate.muted {
-  background: var(--bg);
-  font-size: 12px;
-}
-.rate:last-child {
-  border: 0;
+  padding: 8px 10px;
 }
 .rate > :first-child {
   text-align: left;
 }
 .rate > :last-child {
-  color: var(--accent);
+  font-weight: 600;
+  color: var(--ink);
+}
+.rate small {
+  font-size: 11px;
+  color: var(--muted);
+  margin-left: 6px;
 }
 .rates[data-mode="7"] .rate > :nth-child(2),
 .rates[data-mode="30"] .rate > :nth-child(3) {
-  color: var(--accent);
-  font-weight: 650;
+  color: var(--blue);
+  background: var(--selected);
+}
+.expected {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
 }
 @media (max-width: 540px) {
-  .rate {
-    padding-inline: 7px;
-  }
-  .rate .code {
-    gap: 4px;
-  }
+  .budget,
   .expected {
-    gap: 6px;
+    font-size: 13px;
+    column-gap: 8px;
   }
   .expected label {
     font-size: 12px;
+  }
+  .rate > * {
+    padding: 7px 4px;
+  }
+  .rate .code {
+    gap: 4px;
   }
   .rate small {
     display: block;
@@ -254,15 +252,8 @@ async function save() {
   .rate {
     font-size: 13px;
   }
-  .budget label {
-    font-size: 13px;
-  }
-  .tabs {
-    display: flex;
-  }
   .tabs button {
-    flex: 1;
-    padding-inline: 4px;
+    padding-inline: 5px;
   }
 }
 </style>

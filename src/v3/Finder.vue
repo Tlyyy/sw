@@ -86,7 +86,9 @@ watch(query, () => {
   color: var(--accent);
   padding: 2px 14px;
 }
-.finder input {
+.finder input[type],
+.finder input:not([type]) {
+  background: transparent;
   border: 0;
   padding: 9px 0;
   outline: 0;
@@ -114,7 +116,8 @@ watch(query, () => {
 }
 .results button.current,
 .results button:hover {
-  background: var(--soft);
+  background: var(--wash);
+  box-shadow: inset 2px 0 var(--blue);
 }
 .results button span:nth-child(2) {
   flex: 1;

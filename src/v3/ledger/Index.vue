@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
-import { BookOpenText, ChevronDown, ClipboardList, Download, ListFilter, Plus, Search } from "lucide-vue-next";
+import { BookOpenText, ChevronDown, ClipboardList, Clock3, Download, ListFilter, Plus, Search } from "lucide-vue-next";
 import { accountIds, type AccountId } from "../../domain/types";
 import Account from "../Account.vue";
+import Portrait from "../assets/Portrait.vue";
+import { accounts as profiles } from "../accounts";
 import { useBook } from "../context";
 import { accountOf } from "../model";
 import { balanceOf, movementKind, reconcile, type Status } from "./engine";
@@ -77,6 +79,7 @@ const counterparts = computed(() => {
   return peers;
 });
 const accounts = computed(() => (scope.value ? [scope.value] : accountIds));
+const avatar = (id: AccountId) => profiles.find((p) => p.id === id)!.avatar;
 const targetDate = computed(() =>
   tab.value === "overview" ? overview.value?.date : from.value && from.value === to.value ? from.value : undefined,
 );
@@ -233,7 +236,12 @@ function exportCsv() {
 <template>
   <div class="page ledger">
     <div class="page-head">
-      <div><h1>收支账本</h1></div>
+      <div class="ledger-title">
+        <h1>收支账本</h1>
+        <button v-if="pending" class="pending" @click="showEntries({ pending: true })">
+          <Clock3 :size="14" aria-hidden="true"/>{{ pending }} 笔待核算
+        </button>
+      </div>
       <div class="actions">
         <button class="btn" :disabled="tab !== 'overview' && !count" @click="exportCsv">
           <Download :size="16" />导出 CSV
@@ -243,7 +251,7 @@ function exportCsv() {
       </div>
     </div>
     <div class="ledger-nav">
-      <div class="tabs" role="group" aria-label="账本视图">
+      <div class="views tabs" role="group" aria-label="账本视图">
         <button
           v-for="(name, key) in tabs"
           :key="key"
@@ -255,9 +263,6 @@ function exportCsv() {
           {{ name }}
         </button>
       </div>
-      <button v-if="pending" class="pending" @click="showEntries({ pending: true })">
-        {{ pending }} 笔待核算
-      </button>
       <select v-model="account" aria-label="收支账号">
         <option value="">全部账号</option>
         <option v-for="id in accountIds" :key="id" :value="id">{{ id }}</option>
@@ -297,7 +302,7 @@ function exportCsv() {
           <input v-model="to" type="date" :min="from" :max="today" aria-label="结束日期" />
         </div>
       </div>
-      <div class="result-head">
+      <div class="result-head" role="status">
         <span v-if="from && to && from > to" class="negative">结束日期不能早于起始日期</span>
         <span v-else class="muted">
           <template v-if="settledOn">{{ settledOn }} 盘点核算 · </template>
@@ -325,17 +330,22 @@ function exportCsv() {
             {{ row.effectiveDate }} · {{ row.note }} · {{ fmt(row.amountWan) }} 万
           </p>
         </details>
+        <div v-if="filtered.length" class="movement-labels" aria-hidden="true">
+          <span>发生时间</span><span>账号</span><span>收支与用途</span><span>核算状态</span><span>操作</span>
+        </div>
         <article
           v-for="{ entry, status: rowStatus, settledOn: closed } in filtered.slice(0, limit)"
           :key="entry.id"
           class="movement"
           :class="{ voided: rowStatus === 'void' }"
         >
-          <div class="time">
-            <b>{{ entry.effectiveDate }}</b
-            ><small class="muted">{{ clock(entry.occurredAt) }}</small>
-          </div>
-          <Account :id="entry.accountId" />
+          <time class="time" :datetime="entry.occurredAt">
+            <b>{{ entry.effectiveDate }}</b>
+            <small class="muted">{{ clock(entry.occurredAt) }}</small>
+          </time>
+          <span class="record-avatar" :data-id="entry.accountId">
+            <Portrait :asset="avatar(entry.accountId)" />{{ entry.accountId }}
+          </span>
           <div class="description">
             <div v-for="(leg, i) in entry.legs" :key="i" class="movement-leg">
               <strong :class="{ positive: entry.source === 'income' }">{{
@@ -353,7 +363,7 @@ function exportCsv() {
             <span class="status" :data-state="rowStatus">{{ statuses[rowStatus] }}</span>
             <button v-if="closed" class="text-action" @click="showDay(closed)">{{ closed }}</button>
           </div>
-          <button v-if="rowStatus !== 'void'" class="btn small" @click="voidEntry(entry.id)">撤销</button>
+          <button v-if="rowStatus !== 'void'" class="btn small undo" @click="voidEntry(entry.id)">撤销</button>
         </article>
       </template>
       <template v-else>
@@ -410,350 +420,144 @@ function exportCsv() {
 
 <style scoped>
 .ledger {
-  min-width: 0;
-}
-.ledger-nav,
-.filters,
-.result-head,
-.record-dates,
-.movement-leg {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  flex-wrap: wrap;
-}
-.ledger-nav select,
-.filters select {
-  width: auto;
-}
-.ledger-nav select {
-  margin-left: auto;
-}
-.ledger-nav {
-  border-bottom: 1px solid var(--line);
-}
-.ledger-nav select {
-  margin-bottom: 9px;
-}
-.ledger-nav .tabs {
-  padding: 0;
-  gap: 24px;
-  border-radius: 0;
-  background: none;
-}
-.ledger-nav .tabs button {
-  position: relative;
-  font-size: 15px;
-  padding: 12px 2px 15px;
-  border-radius: 0;
-}
-.ledger-nav .tabs button.active {
-  background: none;
-  box-shadow: none;
-}
-.ledger-nav .tabs button.active::after {
-  content: "";
-  position: absolute;
-  inset: auto 0 0;
-  height: 3px;
-  background: var(--accent);
-  border-radius: 4px 4px 0 0;
-}
-.ledger-nav .tabs button:focus-visible {
-  outline-offset: -3px;
-}
-.pending,
-.text-action {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--accent);
-  font-size: 13px;
-  font-weight: 600;
-}
-.pending {
-  color: var(--gold);
-  margin: 0 0 8px 8px;
-  background: #faf1da;
-  padding: 6px 10px;
-  border-radius: 8px;
-}
-.pending:hover,
-.text-action:hover {
-  text-decoration: underline;
-}
-.search {
-  position: relative;
-  flex: 1;
-  min-width: 190px;
-}
-.search svg {
-  position: absolute;
-  left: 10px;
-  top: 50%;
-  transform: translateY(-50%);
-  color: var(--muted);
-}
-.search input {
   width: 100%;
-  padding-left: 34px;
-}
-.record-dates {
-  flex-wrap: nowrap;
-  gap: 8px;
-  font-size: 13px;
-}
-.record-dates input {
   min-width: 0;
-  width: 155px;
-}
-.result-head {
-  min-height: 36px;
-  font-size: 13px;
-  margin: 12px 0 6px;
-  justify-content: space-between;
-}
-.empty-results {
-  text-align: center;
-  display: grid;
-  justify-items: center;
-  gap: 10px;
-  padding: 54px 16px;
-  border-top: 1px solid var(--line);
-  background: linear-gradient(#f6faf7, transparent);
-}
-.empty-results p {
-  color: var(--ink);
-  font-size: 18px;
-  font-weight: 650;
-}
-.empty-results svg {
-  color: var(--accent);
-  margin-bottom: 4px;
-}
-.empty-results .btn {
-  margin-top: 10px;
-}
-.status {
-  color: var(--muted);
-  background: var(--bg);
-  border-radius: 6px;
-  padding: 3px 8px;
-  font-size: 12px;
-}
-.status[data-state="pending"] {
-  color: var(--gold);
-  background: #fbf2df;
-}
-.status[data-state="settled"] {
-  color: var(--accent);
-  background: var(--soft);
-}
-.movement:hover,
-.observation summary:hover {
-  background: #f7faf8;
-}
-.observation summary:focus-visible {
-  outline: 2px solid var(--accent);
-}
-.observation[open] summary {
-  background: var(--soft);
-}
-.records {
-  font-size: 14px;
-  min-width: 0;
+  container: ledger / inline-size;
+  gap: 12px;
   font-variant-numeric: tabular-nums;
 }
-.unassigned {
-  margin-bottom: 12px;
-  padding: 12px 16px;
-  background: var(--soft);
-  border-radius: 10px;
-  overflow-wrap: anywhere;
-}
-.unassigned summary,
-.observation summary {
-  cursor: pointer;
-}
-.movement,
-.observation summary {
-  display: grid;
-  align-items: center;
-  padding: 18px 0;
-  border-top: 1px solid var(--line);
-  gap: 16px;
-}
-.movement {
-  grid-template-columns: 100px 75px 1fr 96px 60px;
-}
-.time,
-.description,
-.movement-status {
-  display: grid;
-  gap: 5px;
-}
-.description {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.movement-leg {
-  gap: 7px;
-}
-.movement-status {
-  justify-items: start;
-  font-size: 13px;
-}
-.voided .description {
-  text-decoration: line-through;
-  color: var(--muted);
-}
-.observation summary {
-  grid-template-columns: 124px minmax(120px, 1fr) auto auto;
-}
-.observation[open] summary svg {
-  transform: rotate(180deg);
-}
-.observation summary::-webkit-details-marker {
-  display: none;
-}
-.observation .counts {
-  font-size: 13px;
-}
-.observation table {
-  min-width: 0;
-  width: 100%;
-  table-layout: fixed;
-}
-.observation :is(th, td) {
-  text-align: right;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.observation :is(th, td):first-child {
-  text-align: left;
-}
-.observation .actions {
-  padding-block: 14px;
-  justify-content: end;
-}
-.more {
+.ledger-title, .ledger-nav, .views, .filters, .record-dates, .result-head,
+.movement-leg, .pending {
   display: flex;
-  margin: 16px auto 0;
+  align-items: center;
+  gap: 10px;
 }
-@media (max-width: 760px) {
-  .ledger .page-head .actions {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 6px;
-    width: 100%;
-  }
-  .ledger .page-head .btn {
-    font-size: 13px;
-    padding-inline: 6px;
-    gap: 5px;
-  }
-  .ledger-nav,
-  .filters {
-    gap: 9px;
-  }
-  .ledger-nav .tabs {
-    width: 100%;
-    gap: 10px;
-    border-bottom: 1px solid var(--line);
-  }
-  .ledger-nav .tabs button {
-    flex: 1;
-    padding-inline: 5px;
-  }
-  .ledger-nav select {
-    margin-left: 0;
-    margin-bottom: 0;
-    order: 2;
-  }
-  .pending {
-    order: 3;
-    margin-left: auto;
-    margin-bottom: 0;
-  }
-  .ledger-nav {
-    border-bottom: 0;
-  }
-  .search {
-    flex-basis: 100%;
-  }
-  .filters select {
-    flex: 1;
-    min-width: 0;
-  }
-  .record-dates {
-    width: 100%;
-    gap: 5px;
-  }
-  .record-dates input {
-    width: 0;
-    flex: 1;
-    padding-inline: 5px;
-    font-size: 13px;
-  }
-  .movement,
-  .observation summary {
-    font-size: 13px;
-    gap: 10px;
-    padding-block: 14px;
-  }
-  .movement {
-    grid-template-columns: 62px 1fr auto;
-  }
-  .movement .time {
-    grid-column: 2/3;
-    grid-row: 1;
-  }
-  .movement .description {
-    grid-column: 1/-1;
-    grid-row: 2;
-  }
-  .movement .btn {
-    grid-column: 3;
-    grid-row: 1;
-    padding: 5px 9px;
-  }
-  .movement-status {
-    grid-column: 1/-1;
-    grid-row: 3;
-    font-size: 12px;
-  }
-  .time,
-  .movement-status {
-    display: flex;
-    align-items: baseline;
-    flex-wrap: wrap;
-  }
-  .observation summary {
-    grid-template-columns: 1fr auto auto;
-  }
-  .observation .counts {
-    grid-column: 1/-1;
-    grid-row: 2;
-    font-size: 12px;
-  }
-  .observation :is(th, td) {
-    font-size: 12px;
-    padding: 8px 3px;
-  }
-  .observation :is(th, td):first-child {
-    width: 62px;
-  }
-  .observation .actions {
-    gap: 6px;
-  }
-  .observation .btn {
-    font-size: 12px;
-    padding-inline: 8px;
-  }
+.ledger-title { gap: 16px; }
+.pending { color: var(--blue); font-size: 13px; gap: 5px; min-height: 30px; padding: 2px 9px; border-radius: var(--radius); background: var(--frost); box-shadow: var(--inset); }
+.pending:hover, .text-action:hover { text-decoration: underline; text-underline-offset: 4px; }
+.ledger-nav, .result-head { justify-content: space-between; }
+.views { gap: 4px; }
+.views button {
+  padding: 7px clamp(14px, 3cqw, 48px);
+  font-size: 16px;
+  font-weight: 600;
+  white-space: nowrap;
 }
-@media (max-width: 370px) {
-  .ledger .page-head svg {
-    display: none;
-  }
+.views button:not(.active) { background: var(--frost); box-shadow: 0 1px 2px var(--border); }
+.views button:focus-visible { outline-offset: -3px; }
+.ledger-nav select, .filters select { width: auto; }
+.ledger-nav select { box-shadow: var(--inset); }
+.records, .ledger-nav select { font-size: 14px; }
+.ledger-nav select, .records select, .records input {
+  min-height: 36px;
+  padding-block: 6px;
+}
+.records {
+  padding: clamp(14px, 2cqw, 24px);
+  min-width: 0;
+}
+.filters { flex-wrap: wrap; }
+.search { position: relative; flex: 1; min-width: 180px; }
+.search svg { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--muted); }
+.records .search input { width: 100%; padding-left: 34px; }
+.record-dates { gap: 8px; font-size: 13px; }
+.record-dates input { min-width: 0; width: 146px; }
+.result-head { min-height: 36px; font-size: 13px; margin-block: 10px; }
+.text-action { color: var(--blue); font-weight: 550; }
+.empty-results { display: grid; justify-items: center; gap: 10px; text-align: center; padding: 44px 0; border-top: 1px solid var(--line); }
+.empty-results p { color: var(--ink); font-size: 17px; font-weight: 600; }
+.empty-results svg { color: var(--blue); }
+.empty-results .btn { margin-top: 10px; }
+.unassigned { padding: 12px; margin-bottom: 12px; background: var(--wash); border-radius: var(--radius); }
+.unassigned summary, .observation summary { cursor: pointer; }
+.movement, .movement-labels, .observation summary {
+  display: grid;
+  grid-template-columns: 112px 100px minmax(0,1fr) 92px 64px;
+  align-items: center;
+  gap: 16px;
+  padding: 13px 10px;
+}
+.movement-labels {
+  font-size: 12px;
+  color: var(--muted);
+  background: var(--wash);
+  padding-block: 8px;
+}
+.movement, .observation { background: var(--frost); border-top: 1px solid var(--line); }
+.movement-labels span:last-child, .undo { justify-self: end; }
+.record-avatar {
+  --portrait: 40px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  color: var(--blue);
+}
+.record-avatar .portrait { border-radius: 5px; border: 1px solid var(--border); }
+.record-avatar[data-id="FC"] :deep(img) { width: 575%; left: -10%; top: -64%; }
+.undo { min-height: 36px; font-size: 13px; }
+.undo:hover { color: var(--red); }
+.time, .description, .movement-status { display: grid; gap: 3px; font-size: 13px; }
+.time b { font-weight: 550; }
+.time small, .description small { font-size: 12px; }
+.description { min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
+.movement-leg { flex-wrap: wrap; gap: 7px; }
+.movement-status { justify-items: start; }
+.status { color: var(--muted); font-weight: 600; }
+.status[data-state="pending"] { color: var(--blue); }
+.status[data-state="settled"] { color: var(--positive); }
+.voided .description { text-decoration: line-through; color: var(--muted); }
+.observation summary { grid-template-columns: 115px minmax(116px,1fr) auto auto; }
+.observation summary::-webkit-details-marker { display: none; }
+.observation[open] summary svg { transform: rotate(180deg); }
+.observation[open] summary, .movement:hover, .observation summary:hover { background: var(--selected); box-shadow: inset 0 0 0 2px var(--select-line); }
+.observation .counts { font-size: 13px; }
+.observation table { min-width: 0; width: 100%; table-layout: fixed; }
+.observation :is(th,td) { text-align: right; white-space: normal; overflow-wrap: anywhere; }
+.observation :is(th,td):first-child { text-align: left; }
+.observation .actions { padding: 12px; justify-content: end; }
+.more { display: flex; margin: 16px auto 0; }
+@container ledger (max-width: 720px) {
+  .ledger-title { justify-content: space-between; width: 100%; }
+  .page-head .actions { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; width: 100%; }
+  .page-head .actions .btn { padding-inline: 4px; font-size: 13px; gap: 4px; }
+  .ledger-nav { gap: 6px; }
+  .views { gap: 3px; flex: 1; }
+  .views button { flex: 1; font-size: 14px; padding-inline: 2px; }
+  .ledger-nav select { min-width: 0; padding-inline: 6px; }
+  .search { flex-basis: 100%; }
+  .filters { gap: 8px; }
+  .filters select { min-width: 0; flex: 1; }
+  .record-dates { width: 100%; gap: 5px; }
+  .records .record-dates input { width: 0; flex: 1; padding-inline: 4px; }
+  .movement-labels { display: none; }
+  .movement, .observation summary { font-size: 13px; gap: 7px; padding: 8px; }
+  .movement { grid-template-columns: auto minmax(0,1fr) auto; }
+  .record-avatar { --portrait: 32px; gap: 4px; }
+  .movement .time { grid-column: 2; grid-row: 1; }
+  .movement .description { grid-column: 1/-1; grid-row: 2; }
+  .movement .undo { grid-column: 3; grid-row: 1; min-width: 37px; padding-inline: 9px; }
+  .movement-status { grid-column: 1/-1; grid-row: 3; font-size: 12px; }
+  .time, .movement-status { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; }
+  .observation summary { grid-template-columns: minmax(0,1fr) auto auto; }
+  .observation .counts { grid-column: 1/-1; grid-row: 2; font-size: 12px; }
+  .observation :is(th,td) { font-size: 12px; padding: 8px 3px; }
+  .observation :is(th,td):first-child { width: 62px; }
+  .observation .actions { gap: 6px; }
+  .observation .btn { font-size: 12px; padding-inline: 8px; }
+}
+@container ledger (max-width: 350px) {
+  .views { gap: 2px; }
+  .views button { font-size: 13px; padding-inline: 2px; }
+  .page-head .actions svg { display: none; }
+  .ledger-nav select { max-width: 103px; }
+  .ledger-title { gap: 6px; }
+  .records { padding: 9px; }
+}
+@container ledger (max-width: 312px) {
+  .ledger-nav { flex-wrap: wrap; }
+  .views { flex-basis: 100%; }
+  .views button { flex: 1; }
+  .ledger-nav select { max-width: none; width: 100%; }
 }
 </style>

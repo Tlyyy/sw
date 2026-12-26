@@ -77,17 +77,17 @@ li::before {
   left: -5px;
   top: 5px;
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--label);
   width: 9px;
   height: 9px;
 }
 .stamp {
-  color: var(--accent);
+  color: var(--blue);
   font-size: 13px;
   margin-bottom: 4px;
 }
 .cost {
-  color: var(--gold);
+  color: var(--ink);
 }
 p {
   margin: 6px 0;
@@ -103,7 +103,7 @@ details p {
 summary {
   cursor: pointer;
   padding: 8px 0;
-  color: var(--accent);
+  color: var(--blue);
   font-weight: 600;
 }
 .photos {
@@ -116,7 +116,7 @@ a {
   display: grid;
   gap: 6px;
   font-size: 13px;
-  color: var(--accent);
+  color: var(--blue);
   text-decoration: none;
 }
 a img {

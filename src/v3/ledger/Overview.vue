@@ -3,15 +3,22 @@ import { computed, ref } from "vue";
 import {
   ArrowUpRight,
   Calculator,
-  CalendarRange,
   ChevronLeft,
   ChevronRight,
   ChevronDown,
   ClipboardList,
+  Coins,
+  Egg,
+  Gem,
+  Hourglass,
+  Wallet,
+  ArrowLeftRight,
+  UsersRound,
 } from "lucide-vue-next";
 import { accountIds, type AccountId } from "../../domain/types";
 import { useBook } from "../context";
-import Account from "../Account.vue";
+import Portrait from "../assets/Portrait.vue";
+import { accounts } from "../accounts";
 import { dateRange, report, shiftDay, type Ledger, type Metric } from "./engine";
 import { clock, downloadCsv, fmt, metrics, tone } from "./display";
 import Trend from "./Trend.vue";
@@ -25,14 +32,21 @@ const emit = defineEmits<{
 const { book, today, inventory, toast } = useBook();
 const periods = { day: "日", week: "周", month: "月" };
 const period = ref<keyof typeof periods>("week");
+const summaryPanel = ref<HTMLElement>();
 const anchor = ref("");
 const date = computed(() => anchor.value || today.value);
 const metric = ref<Metric>("silverWan");
 const price = computed(() => book.value.settings.settings.eggPriceWan);
 const unit = computed(() => metrics[metric.value].unit);
 const estimated = computed(() => metric.value === "equivalent");
+const resourceIcon = computed(() => {
+  if (metric.value === "innerShards") return Gem;
+  if (metric.value === "dedicatedEggs" || metric.value === "regularEggs") return Egg;
+  return Coins;
+});
 const range = computed(() => dateRange(date.value, period.value));
 const end = computed(() => (range.value.to < today.value ? range.value.to : today.value));
+const periodDays = computed(() => 1 + (Date.parse(end.value) - Date.parse(range.value.from)) / 86_400_000);
 const label = computed(() => (range.value.from === end.value ? end.value : range.value.from + " 至 " + end.value));
 const step = (way: number) => {
   const next = way > 0 ? shiftDay(range.value.to, 1) : shiftDay(range.value.from, -1);
@@ -40,6 +54,14 @@ const step = (way: number) => {
 };
 function pickDay(value: string) {
   pickPeriod("day", value);
+}
+function inspectDay(value: string) {
+  pickDay(value);
+  summaryPanel.value?.scrollIntoView({ block: "nearest" });
+}
+function selectAccount(id?: AccountId) {
+  emit("select", id === props.account ? undefined : id);
+  summaryPanel.value?.scrollIntoView({ block: "nearest" });
 }
 function pickPeriod(key: keyof typeof periods, value = "") {
   period.value = key;
@@ -51,7 +73,11 @@ function setDate(event: Event) {
   else anchor.value = input.value;
 }
 const read = (id?: AccountId) => report(props.ledger, range.value.from, end.value, id, metric.value, price.value);
-const rows = computed(() => [...accountIds, undefined].map((id) => ({ id, totals: read(id) })));
+const rows = computed(() => [...accountIds, undefined].map((id) => ({
+  id,
+  totals: read(id),
+  avatar: accounts.find((a) => a.id === id)?.avatar,
+})));
 const totals = computed(() => rows.value.find((row) => row.id === props.account)!.totals);
 const maximumIncome = computed(() =>
   Math.max(0, ...rows.value.filter((r) => r.id).map((r) => Math.abs(r.totals.income ?? 0))),
@@ -150,9 +176,9 @@ defineExpose({ exportReport, pickDay, pickPeriod, date });
 
 <template>
   <div class="overview">
-    <section class="panel summary-panel" aria-label="核算结果">
+    <section ref="summaryPanel" class="panel summary-panel" aria-label="核算结果">
       <div class="period-controls">
-        <div class="tabs" aria-label="统计周期">
+        <div class="tabs" role="group" aria-label="统计周期">
           <button
             v-for="(text, key) in periods"
             :key="key"
@@ -177,7 +203,7 @@ defineExpose({ exportReport, pickDay, pickPeriod, date });
             <ChevronRight :size="16" />
           </button>
         </div>
-        <button v-if="end !== today" class="text-action" @click="anchor = ''">回到今天</button>
+        <button v-if="end !== today" class="text-action reset" @click="anchor = ''">回到今天</button>
         <select v-model="metric" aria-label="收支资源">
           <option v-for="(item, key) in metrics" :key="key" :value="key">
             {{ key === "equivalent" ? "银加蛋估值" : item.title }}
@@ -185,30 +211,40 @@ defineExpose({ exportReport, pickDay, pickPeriod, date });
         </select>
       </div>
       <div class="statement" aria-live="polite">
-        <div class="period-label">
-          <CalendarRange :size="15" aria-hidden="true" />{{ label }} · {{ account || "五号合计" }} · 已核算
-          {{ totals.days }} 天
+        <div class="period-label muted">
+          <span>{{ label }}</span>
+          <div class="coverage">
+            <span>{{ account || "五号合计" }} · 已核算 {{ totals.days }} 天</span>
+            <div class="meter" role="progressbar" aria-label="本期核算进度" :aria-valuenow="totals.days"
+              :aria-valuemax="periodDays" :aria-valuetext="'本期 ' + periodDays + ' 天，已核算 ' + totals.days + ' 天'">
+              <i :style="{width: totals.days / periodDays * 100 + '%'}" />
+              <b>{{ totals.days }}/{{ periodDays }}</b>
+            </div>
+          </div>
         </div>
         <div v-if="empty" class="first-step">
           <div>
-            <h2>从第一次盘点开始</h2>
+            <h2>还没有库存记录</h2>
             <p>{{ reason }}</p>
           </div>
-          <button class="btn" @click="inventory(end)"><ClipboardList :size="16" />首次盘点</button>
+          <button class="btn primary" @click="inventory(end)"><ClipboardList :size="16" />首次盘点</button>
         </div>
         <div v-else class="figures">
           <div>
-            <span>{{ estimated ? "估算所得" : "实际所得" }}（{{ unit }}）</span>
-            <strong :class="tone(totals.income)">{{ fmt(totals.income, true) }}</strong>
+            <span><component :is="resourceIcon" :size="16" aria-hidden="true" />{{ estimated ? "估算所得" : "实际所得" }}</span>
+            <div class="value"><strong :class="tone(totals.income)">{{ fmt(totals.income, true) }}</strong><small>{{ unit }}</small></div>
           </div>
           <div>
-            <span>发生支出（{{ unit }}）</span><strong>{{ fmt(totals.expense) }}</strong>
+            <span><Wallet :size="16" aria-hidden="true" />发生支出</span>
+            <div class="value"><strong>{{ fmt(totals.expense) }}</strong><small>{{ unit }}</small></div>
           </div>
           <div>
-            <span>库存净变（{{ unit }}）</span><strong>{{ fmt(totals.net, true) }}</strong>
+            <span><ArrowLeftRight :size="16" aria-hidden="true" />库存净变</span>
+            <div class="value"><strong>{{ fmt(totals.net, true) }}</strong><small>{{ unit }}</small></div>
           </div>
           <div>
-            <span>待核算支出（{{ unit }}）</span><strong>{{ fmt(totals.pending) }}</strong>
+            <span><Hourglass :size="16" aria-hidden="true" />待核算支出</span>
+            <div class="value"><strong :class="{ warning: totals.pending }">{{ fmt(totals.pending) }}</strong><small>{{ unit }}</small></div>
           </div>
         </div>
         <div v-if="!empty && totals.income === null" class="notice">
@@ -234,61 +270,47 @@ defineExpose({ exportReport, pickDay, pickPeriod, date });
           class="text-action"
           @click="emit('entries', { from: range.from, to: end, pending: !!totals.pendingCount })"
         >
-          {{ totals.pendingCount ? "待核算 " + totals.pendingCount + " 笔" : "本期流水"
+          {{ totals.pendingCount ? "本期待核算 " + totals.pendingCount + " 笔" : "本期流水"
           }}<ArrowUpRight :size="15" />
         </button>
       </div>
     </section>
-    <div class="comparisons panel">
-      <Trend :ledger="ledger" :metric="metric" :end="end" :price="price" :account="account" @pick="pickDay" />
-      <section class="by-account">
-        <div class="section-head">
-          <h2>各号收支</h2>
-          <span class="muted">{{ metrics[metric].title }} · {{ unit }}</span>
-        </div>
-        <div v-if="empty" class="accounts-empty">
-          <button
-            v-for="id in accountIds"
-            :key="id"
-            :aria-pressed="id === account"
-            @click="emit('select', id === account ? undefined : id)"
-          >
-            <Account :id="id" />
-            <span>{{ id === account ? "已选中" : "等待盘点" }}</span>
-            <ChevronRight :size="14" />
-          </button>
-        </div>
-        <table v-else>
-          <thead>
-            <tr>
-              <th>账号</th>
-              <th>{{ estimated ? "估值" : "所得" }}</th>
-              <th>支出</th>
-              <th>净变</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="row in rows" :key="row.id ?? 'all'" :class="{ selected: row.id === account }">
-              <td>
-                <button class="select-account" :aria-pressed="row.id === account" @click="emit('select', row.id)">
-                  <Account v-if="row.id" :id="row.id" /><strong v-else>合计</strong>
-                </button>
-              </td>
-              <td :class="tone(row.totals.income)" class="income-value">
-                {{ fmt(row.totals.income, true) }}
-                <i
-                  v-if="row.id && row.totals.income && maximumIncome"
-                  aria-hidden="true"
-                  :style="{ width: (Math.abs(row.totals.income) / maximumIncome) * 90 + '%' }"
-                />
-              </td>
-              <td>{{ fmt(row.totals.expense) }}</td>
-              <td>{{ fmt(row.totals.net, true) }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </section>
-    </div>
+    <section class="by-account" aria-label="五号收支对照">
+      <div class="section-head">
+        <h2>各号收支</h2>
+        <span>{{ metrics[metric].title }} · {{ unit }}</span>
+      </div>
+      <button
+        v-for="row in rows"
+        :key="row.id ?? 'all'"
+        class="select-account"
+        :class="{ selected: row.id === account, total: !row.id, first: row.id === 'FC' }"
+        :aria-pressed="row.id === account"
+        @click="selectAccount(row.id)"
+      >
+        <Portrait v-if="row.avatar" :asset="row.avatar" />
+        <span v-else class="party"><UsersRound :size="30" /></span>
+        <span class="attributes">
+          <span class="account-line">
+            <strong>{{ row.id ?? "五号合计" }}</strong>
+            <span v-if="!empty">{{ estimated ? "估值" : "所得" }}
+              <b :class="tone(row.totals.income)">{{ fmt(row.totals.income, true) }}</b>
+            </span>
+          </span>
+          <span v-if="row.id && maximumIncome && row.totals.income !== null" class="meter"
+            title="按五号中最高的所得绝对值对比" aria-hidden="true">
+            <i :class="{ loss: row.totals.income < 0 }"
+              :style="{ width: Math.abs(row.totals.income) / maximumIncome * 100 + '%' }" />
+          </span>
+          <span v-if="!empty" class="account-line">
+            <span>支出 <b>{{ fmt(row.totals.expense) }}</b></span>
+            <span>净变 <b>{{ fmt(row.totals.net, true) }}</b></span>
+          </span>
+          <span v-else>{{ row.id ? "未盘点" : "等待首次盘点" }}</span>
+        </span>
+      </button>
+    </section>
+    <Trend :ledger="ledger" :metric="metric" :end="end" :price="price" :account="account" @pick="inspectDay" />
     <IncomeCalendar
       :ledger="ledger"
       :account="account"
@@ -338,407 +360,301 @@ defineExpose({ exportReport, pickDay, pickPeriod, date });
 
 <style scoped>
 .overview {
-  display: grid;
-  gap: 20px;
   min-width: 0;
+  display: grid;
+  grid-template-columns: clamp(295px, 30%, 364px) minmax(0, 1fr);
+  grid-auto-flow: row;
+  gap: 12px;
+  color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
 .summary-panel {
-  padding: 0;
-  border-color: #d1dfda;
-  box-shadow: 0 4px 16px #102e2508;
+  grid-column: 2;
+  grid-row: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  background: var(--pet);
+  scroll-margin-block: 20px;
+  padding: 15px 18px 9px;
 }
-.period-controls {
-  padding: 14px 20px;
-}
-.statement {
-  color: #fff;
-  background: linear-gradient(113deg, #0e332f, #124d43 68%, #16604d);
-  padding: 22px clamp(20px, 2.3vw, 32px) 24px;
-}
-.first-step {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-.first-step h2 {
-  color: white;
-  font-size: clamp(22px, 2.1vw, 29px);
-  font-weight: 620;
-}
-.first-step p {
-  color: #d4eae1;
-  font-size: 14px;
-  margin-top: 6px;
-  line-height: 1.75;
-}
-.first-step .btn {
-  background: #e4f6ec;
-  color: #103d32;
-  border: 0;
-}
-.first-step .btn:hover {
-  background: white;
-}
-.statement :focus-visible {
-  outline: 3px solid #f5ce87;
-}
-.period-controls,
-.dates,
-.notice,
-.explain,
-.section-head {
+.period-controls, .dates, .notice, .section-head, .explain, .first-step {
   display: flex;
   align-items: center;
   gap: 12px;
-  flex-wrap: wrap;
 }
+.period-controls { flex-wrap: wrap; }
+.period-controls .tabs { padding: 3px; }
+.period-controls .tabs button { font-size: 14px; padding: 5px 17px; }
+.period-controls select, .dates input { min-height: 36px; padding-block: 6px; font-size: 14px; }
+.period-controls select { margin-left: auto; width: auto; }
 .dates {
-  gap: 5px;
-  flex-wrap: nowrap;
+  display: grid;
+  grid-template-columns: 35px minmax(0, 1fr) 35px;
+  gap: 0;
+  border-radius: calc(var(--radius) * .7);
+  border: 1px solid var(--border); background: var(--wash); box-shadow: var(--inset);
 }
 .dates input {
-  width: 155px;
   min-width: 0;
-}
-.dates button {
-  min-width: 32px;
+  width: 149px;
+  background: transparent;
+  border: none;
   padding-inline: 6px;
 }
-.period-controls select {
-  margin-left: auto;
-  width: auto;
+.dates button {
+  height: 100%;
+  min-height: 36px;
+  border: 0;
+  padding-inline: 4px;
+  color: var(--ink);
+  background: transparent;
+  box-shadow: none;
 }
-.period-controls .tabs button {
-  padding-inline: 18px;
-}
-.period-label {
+.dates button:hover:not(:disabled) { color: var(--ink); background: var(--selected); box-shadow: inset 0 0 0 2px var(--select-line); }
+.dates :focus-visible { outline-offset: -2px; }
+
+.statement { padding: 12px 0 6px; }
+.period-label, .coverage {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 16px;
-  color: #d0e6dd;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  justify-content: space-between;
   font-size: 13px;
 }
-.period-label svg {
-  color: #eac585;
+.coverage { white-space: nowrap; }
+.meter {
+  display: block;
+  position: relative;
+  background: var(--track);
+  box-shadow: var(--inset);
+  height: 10px;
+  border-radius: 5px;
+  overflow: hidden;
+}
+.meter i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--fill);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--positive) 24%, transparent);
+}
+.meter i.loss { background: var(--red); box-shadow: var(--inset); }
+.coverage .meter { width: clamp(95px, 12cqw, 146px); height: 19px; }
+.coverage .meter b {
+  position: absolute;
+  inset: 0;
+  line-height: 19px;
+  text-align: center;
+  color: white;
+  text-shadow: 0 1px 2px var(--blue), 0 0 2px var(--positive);
 }
 .figures {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 8px 18px;
+  margin: 15px 0 6px;
 }
-.figures div {
-  display: grid;
-  gap: 6px;
-  grid-template-rows: auto 1fr;
-  align-items: center;
-}
-.figures div + div {
-  padding-left: clamp(12px, 2vw, 32px);
-  border-left: 1px solid #ffffff2e;
-}
+.figures > div { display: flex; align-items:center; gap: 8px; }
 .figures span {
-  color: #cde1da;
-  font-size: 13px;
-}
-.figures strong {
-  font-size: clamp(23px, 2.5vw, 34px);
-  font-weight: 650;
-  letter-spacing: -0.025em;
-  overflow-wrap: anywhere;
-  line-height: 1.2;
-}
-.figures strong.positive {
-  color: #92f1c5;
-}
-.figures strong.negative {
-  color: #ffb09b;
-}
-.figures div:first-child strong {
-  font-size: clamp(28px, 3.1vw, 42px);
-}
-.figures div:last-child strong {
-  color: #f2d6a4;
-}
-.notice {
-  margin-top: 18px;
-  padding-top: 14px;
-  color: #d2e9df;
-  border-top: 1px solid #ffffff2e;
-  justify-content: space-between;
-  font-size: 14px;
-}
-.notice .text-action {
-  color: #fece84;
-}
-.estimation {
-  color: #f2d6a4;
-  font-size: 13px;
-  margin-top: 12px;
-}
-.explain {
-  align-items: flex-start;
-  flex-wrap: nowrap;
-  padding: 8px 20px;
-  justify-content: space-between;
-}
-.explain summary,
-.explain .text-action {
+  font-weight: 600;
+  color: var(--label);
+  font-size: 15px;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  min-height: 34px;
-}
-.explain summary::-webkit-details-marker {
-  display: none;
-}
-.explain details[open] summary svg:last-child {
-  transform: rotate(180deg);
-}
-.explain summary,
-.text-action {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--accent);
-  line-height: 22px;
-  cursor: pointer;
-}
-.text-action {
-  padding: 0;
-  border: 0;
-  background: none;
+  gap: 5px;
   white-space: nowrap;
 }
-.text-action:hover,
-.select-account:hover {
-  text-decoration: underline;
+.value {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--line);
+  box-shadow: var(--inset);
+  background: var(--track);
+  color: white;
+  padding: 4px 10px;
+  text-align: right;
+  line-height: 1.25;
+  text-shadow: var(--title);
+  border-radius: 7px;
+  overflow-wrap: anywhere;
 }
-.explain p,
-.interval-detail p {
+.value strong { font-size: clamp(20px, 2cqw, 25px); font-weight: 700; }
+.value small { margin-left: 4px; font-size: 13px; color: white; }
+.value :is(.positive, .negative, .warning) { color: white; }
+.value:has(.positive) { background: var(--fill); }
+.value:has(.negative) { background: var(--red); }
+
+.first-step {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding-block: 18px 7px;
+}
+.first-step h2 { font-family: var(--font-display); font-size: clamp(21px, 2.2cqw, 27px); }
+.first-step p { color: var(--muted); font-size: 14px; margin-top: 5px; }
+.notice, .estimation {
+  margin-top: 14px;
   font-size: 13px;
-  line-height: 1.7;
-  margin: 6px 0;
+  color: var(--muted);
+  line-height: 1.6;
 }
-.comparisons {
+.notice { flex-wrap: wrap; gap: 4px 12px; }
+.estimation { color: var(--blue); }
+.explain { align-items: flex-start; justify-content: space-between; padding-bottom: 0; }
+.explain summary, .text-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 35px;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--blue);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.explain summary::-webkit-details-marker, .intervals summary::-webkit-details-marker { display: none; }
+.explain details[open] summary svg:last-child, .intervals details[open] summary svg { transform: rotate(180deg); }
+.explain p, .interval-detail p { font-size: 13px; line-height: 1.75; margin-block: 4px; }
+.text-action:hover, .explain summary:hover { text-decoration: underline; text-underline-offset: 3px; }
+.by-account {
+  min-width: 0;
+  grid-row: 1 / 3;
+  grid-column: 1;
   display: grid;
-  grid-template-columns: minmax(0, 1.14fr) minmax(0, 1fr);
-  padding: 0;
-  gap: 0;
-}
-.comparisons :deep(.trend) {
-  border: 0;
-  background: none;
-  box-shadow: none;
-}
-.comparisons > * {
-  padding: clamp(18px, 2.2vw, 28px);
+  grid-template-rows: auto repeat(6, minmax(72px,1fr));
+  grid-template-columns: minmax(0,1fr);
+  background: var(--line);
+  box-shadow: var(--inset);
+  padding: 4px;
+  gap: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
 }
 .section-head {
   justify-content: space-between;
+  min-height: 37px;
   font-size: 13px;
-  margin-bottom: 14px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
 }
-.section-head h2 {
+.by-account .section-head {
   margin: 0;
+  padding: 3px 12px;
+  border-radius: 6px;
+  background: var(--paper);
+  box-shadow: inset 0 1px var(--wash);
 }
-.by-account {
-  min-width: 0;
-  border-left: 1px solid var(--line);
-}
-.accounts-empty button {
-  width: 100%;
-  display: grid;
-  grid-template-columns: 1fr auto auto;
+.by-account h2 { font-size:19px; }
+.select-account {
+  --portrait: clamp(50px, 5.4cqw, 64px);
+  background: var(--frost);
+  border: 2px solid transparent;
+  border-radius: 7px;
+  display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 12px 8px;
-  color: var(--muted);
-  font-size: 13px;
-  border-bottom: 1px solid var(--line);
-}
-.accounts-empty button:last-child {
-  border: 0;
-}
-.accounts-empty button:is(:hover, [aria-pressed="true"]) {
-  color: var(--accent);
-  background: var(--soft);
-}
-.by-account tbody tr:hover {
-  background: #f4faf6;
-}
-.income-value {
-  position: relative;
-  font-weight: 650;
-}
-.income-value i {
-  position: absolute;
-  right: 6px;
-  bottom: 3px;
-  height: 3px;
-  border-radius: 2px;
-  background: currentColor;
-  opacity: 0.42;
-}
-.by-account table {
-  min-width: 0;
-  width: 100%;
-  table-layout: fixed;
-}
-.by-account :is(th, td) {
-  padding: 9px 6px;
-  text-align: right;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.by-account :is(th, td):first-child {
-  width: 24%;
+  gap: 11px;
+  padding: 4px 9px 4px 5px;
+  box-shadow: inset 0 1px var(--wash), 0 1px var(--border);
   text-align: left;
 }
-.by-account tr:last-child {
-  font-weight: 650;
+.select-account:hover { background: var(--wash); }
+.select-account.selected {
+  background: var(--selected);
+  border-color: var(--select-line);
+  box-shadow: inset 0 1px var(--soft), 0 0 0 1px var(--border);
 }
-.by-account .selected {
-  background: var(--soft);
+.select-account:focus-visible { outline:3px solid var(--blue); outline-offset:-4px; }
+.select-account .portrait, .party {
+  flex: none;
+  width: var(--portrait);
+  aspect-ratio: 1;
+  border: 2px solid var(--border);
+  box-shadow: 0 1px 1px var(--wash);
+  border-radius: 5px;
 }
-.select-account {
-  background: none;
-  border: 0;
-  padding: 0;
-  color: var(--ink);
+.select-account .portrait :deep(img) { width: 492%; top: -29%; left: -5%; }
+.select-account.first .portrait :deep(img) { width: 575%; left: -10%; top: -64%; }
+.party {
+  display: grid;
+  place-items: center;
+  color: white;
+  background: linear-gradient(var(--track),var(--blue));
+  box-shadow:var(--inset);
 }
+.attributes {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+  gap: 3px;
+}
+.account-line { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 2px 8px; }
+.account-line strong, .account-line:first-child b { font-size: 16px; }
+.account-line strong { color:var(--blue); }
+.account-line b { font-weight: 650; }
+.account-line:last-child { color:var(--muted); }
+.account-line:last-child b { color:var(--ink); }
+.overview :deep(.calendar), .intervals { grid-column: 1/-1; }
+.intervals { padding-block: 14px 4px;  }
 .intervals summary {
   cursor: pointer;
   display: grid;
-  grid-template-columns: 1fr auto minmax(12%, auto) auto;
+  grid-template-columns: minmax(0,1fr) auto minmax(12%,auto) auto;
   align-items: center;
   gap: 14px;
   font-size: 14px;
-  padding-block: 16px;
+  padding-block: 14px;
   border-top: 1px solid var(--line);
 }
-.intervals summary::-webkit-details-marker {
-  display: none;
+.intervals summary:hover, .intervals details[open] summary { color: var(--blue); }
+.intervals summary strong { text-align: right; }
+.period-pair { display: flex; flex-wrap: wrap; gap: 5px; }
+.period-tag { font-size: 12px; color: var(--muted); }
+.period-tag.warning { color: var(--red); }
+.interval-detail { padding-bottom: 12px; }
+.interval-detail .text-action { margin-right: 16px; }
+
+@container ledger (max-width: 890px) {
+  .overview { grid-template-columns: minmax(0,1fr); }
+  .summary-panel { grid-column: 1; }
+  .by-account { grid-row: auto; grid-template-columns: repeat(2, minmax(0,1fr)); grid-template-rows: auto; }
+  .by-account .section-head { grid-column: 1/-1; }
+  .select-account { min-height: 78px; }
 }
-.intervals details[open] summary svg {
-  transform: rotate(180deg);
+@container ledger (max-width: 640px) {
+  .overview { gap: 10px; }
+  .summary-panel { padding: 11px 11px 5px; }
+  .period-controls { gap: 8px; }
+  .period-controls .tabs button { padding-inline: 11px; }
+  .period-controls select { max-width: 50%; padding-inline: 6px; }
+  .dates { order: 2; flex: 1 1 211px; min-width: 0; }
+  .dates input { width: 100%; }
+  .reset { order: 3; }
+  .statement { padding-block: 10px 0; }
+  .period-label, .coverage { font-size: 12px; }
+  .coverage { flex: 1 1 215px; }
+  .coverage .meter { max-width:140px; flex: 1; }
+  .figures { gap: 8px 10px; margin-top: 10px; }
+  .figures > div { display: grid; grid-template-columns: minmax(0,1fr); gap: 3px; }
+  .figures span { font-size: 13px; }
+  .value { padding: 5px 8px; }
+  .first-step { padding-block: 12px 5px; }
+  .first-step p { font-size: 13px; }
+  .section-head { font-size: 12px; }
+  .by-account { grid-template-columns: minmax(0,1fr); }
+  .select-account { min-height: 69px; gap:9px; --portrait:52px; }
+  .attributes { gap: 1px; }
+  .account-line:first-child b { font-size: 15px; }
+  .intervals summary { grid-template-columns: minmax(0,1fr) auto auto; font-size: 13px; gap: 7px; }
+  .period-pair { display: grid; }
+  .period-tag { grid-row: 2; grid-column: 1/-1; }
 }
-.intervals summary strong {
-  text-align: right;
-}
-.period-pair {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.period-tag {
-  font-size: 12px;
-  color: var(--muted);
-}
-.period-tag.warning {
-  color: var(--red);
-}
-.interval-detail {
-  padding: 0 0 16px;
-}
-.interval-detail .text-action {
-  margin-right: 16px;
-}
-@media (max-width: 920px) {
-  .comparisons {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .by-account {
-    border-left: 0;
-    border-top: 1px solid var(--line);
-  }
-}
-@media (max-width: 760px) {
-  .overview {
-    gap: 14px;
-  }
-  .period-controls {
-    gap: 10px;
-    padding: 12px 14px;
-  }
-  .comparisons > * {
-    padding: 16px;
-  }
-  .statement {
-    padding: 17px 16px;
-  }
-  .first-step {
-    gap: 12px;
-  }
-  .first-step .btn {
-    min-height: 38px;
-  }
-  .first-step p {
-    font-size: 13px;
-  }
-  .explain {
-    padding: 6px 14px;
-  }
-  .period-controls .tabs button {
-    padding-inline: 10px;
-  }
-  .period-controls select {
-    max-width: 53%;
-    padding-inline: 6px;
-  }
-  .dates {
-    order: 3;
-    flex: 1;
-  }
-  .dates input {
-    width: 0;
-    flex: 1;
-    min-width: 138px;
-    padding-inline: 6px;
-  }
-  .dates button {
-    min-width: 38px;
-  }
-  .period-controls > .text-action {
-    order: 4;
-  }
-  .period-label {
-    font-size: 12px;
-    margin-bottom: 12px;
-    line-height: 1.6;
-  }
-  .figures {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    row-gap: 16px;
-  }
-  .figures div:nth-child(3) {
-    border-left: none;
-    padding-left: 0;
-  }
-  .figures span,
-  .notice {
-    font-size: 12px;
-  }
-  .by-account :is(th, td) {
-    font-size: 13px;
-    padding-inline: 3px;
-  }
-  .by-account :is(th, td):first-child {
-    width: 74px;
-  }
-  .intervals summary {
-    grid-template-columns: 1fr auto auto;
-    font-size: 13px;
-    gap: 7px;
-  }
-  .period-pair {
-    display: grid;
-  }
-  .period-tag {
-    grid-row: 2;
-    grid-column: 1/-1;
-  }
+@container ledger (max-width: 360px) {
+  .select-account { --portrait: 43px; }
+  .period-controls .tabs button { padding-inline: 8px; }
+  .attributes { font-size: 12px; }
+  .value strong { font-size:18px; }
+  .value small { font-size:12px; }
 }
 </style>

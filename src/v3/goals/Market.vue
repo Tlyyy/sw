@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { ImagePlus } from "lucide-vue-next";
+import GemIcon from "./GemIcon.vue";
+import { publicAsset } from "../../utils/publicAsset";
 import { catalog } from "../../data/catalog";
 import { shanghai } from "../model";
 import { useBook } from "../context";
@@ -16,7 +18,9 @@ const { book, commit, today } = useBook();
 const items = ref(props.market.map(({ name, price }) => ({ name, price })));
 const baseline = catalog.gemMarketSnapshots.at(-1)!;
 const history = computed(() =>
-  [...book.value.settings.gemPriceHistory].sort((a, b) => Date.parse(b.capturedAt) - Date.parse(a.capturedAt)),
+  [...book.value.settings.gemPriceHistory].sort(
+    (a, b) => Date.parse(b.capturedAt) - Date.parse(a.capturedAt),
+  ),
 );
 const comparison = computed(() => priceAverages(book.value.settings.gemPriceHistory, today.value));
 function comparePrice(item: GemMarketItem) {
@@ -112,42 +116,57 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Modal title="宝石行情" :width="620" @close="!busy && emit('close')">
+  <Modal title="宝石行情" :width="780" @close="!busy && emit('close')">
     <div class="market">
-      <div class="head">
-        <span class="muted">{{ source }} · 银币 / 颗</span
-        ><button class="btn small" :disabled="!!progress || busy" @click="reset(true)">填入基准价</button>
-      </div>
-      <input ref="fileInput" type="file" accept="image/png,image/jpeg,image/webp" hidden @change="choose" />
-      <button
-        class="upload"
-        :disabled="!!progress || busy"
-        @click="fileInput?.click()"
-        @dragover.prevent
-        @drop.prevent="read($event.dataTransfer?.files[0])"
-      >
-        <img v-if="preview" :src="preview" alt="待核对的行情截图" /><ImagePlus v-else :size="25" />
-        <span
-          ><b>{{ progress || (preview ? "重新选择截图" : "选择、拖入或粘贴截图") }}</b>
-          <small>保留表头和六行价格，在本机识别</small></span
+      <div class="scan">
+        <input ref="fileInput" type="file" accept="image/png,image/jpeg,image/webp" hidden @change="choose" />
+        <button
+          class="upload"
+          :disabled="!!progress || busy"
+          @click="fileInput?.click()"
+          @dragover.prevent
+          @drop.prevent="read($event.dataTransfer?.files[0])"
         >
-      </button>
-      <div aria-live="polite">
-        <div v-if="error" class="head">
-          <p role="alert" class="negative">{{ error }}</p>
-          <button class="btn small" @click="reset(false)">返回手填</button>
+          <ImagePlus :size="20" />
+          <span>
+            <b>{{ progress || (preview ? "重新选择截图" : "选择、拖入或粘贴截图") }}</b>
+            <small>保留表头和六行价格，本机识别</small>
+          </span>
+        </button>
+        <figure :class="{ example: !preview }">
+          <figcaption>{{ preview ? "本次上传" : "基准截图 · " + baseline.sourceDate }}</figcaption>
+          <img
+            :src="preview || publicAsset(baseline.sourceImage)"
+            :alt="preview ? '待核对的行情截图' : '基准行情截图'"
+          />
+        </figure>
+        <div aria-live="polite">
+          <template v-if="error">
+            <p role="alert" class="negative">{{ error }}</p>
+            <button class="btn small" @click="reset(false)">返回手填</button>
+          </template>
+          <p v-else-if="scan.length">请对照截图核对六项价格，留意标有“请核对”的数字。</p>
         </div>
-        <p v-else-if="scan.length">请对照截图核对六项价格，特别留意标有“请核对”的数字。</p>
-        <small v-if="comparison.days >= 2"
-          >输入价与近 30 天均价比较。共 {{ comparison.days }} 天有记录，每天取最后一次确认价。</small
-        >
-        <small v-else>近 30 天有 {{ comparison.days }} 天记录。记满两天后可比较均价。</small>
       </div>
-      <div class="prices">
-        <label v-for="(row, i) in items" :key="row.name" :class="{ changed: row.price !== market[i]?.price }">
-          <span
-            >{{ row.name }} <small v-if="scan[i] && scan[i].level !== 'high'" class="negative">请核对</small></span
-          >
+      <div class="quotes">
+        <div class="head">
+          <span>{{ source }} · 银币 / 颗</span>
+          <button class="btn small" :disabled="!!progress || busy" @click="reset(true)">填入基准价</button>
+        </div>
+        <div class="price headings"><span>宝石</span><span>已用单价</span><span>本次单价</span></div>
+        <label
+          v-for="(row, i) in items"
+          :key="row.name"
+          class="price"
+          :class="{ changed: row.price !== market[i]?.price }"
+        >
+          <span class="name">
+            <GemIcon :name="row.name" />
+            <b>{{ row.name }}</b>
+            <small v-if="scan[i] && scan[i].level !== 'high'" class="negative">请核对</small>
+            <small v-if="comparison.days >= 2" class="comparison">{{ comparePrice(row) }}</small>
+          </span>
+          <span class="previous">{{ market[i]?.price }}</span>
           <input
             v-model.number="row.price"
             :aria-label="row.name + '单价'"
@@ -158,11 +177,13 @@ onBeforeUnmount(() => {
             max="999999"
             inputmode="numeric"
           />
-          <small>{{ row.price !== market[i]?.price ? "原价" : "现价" }} {{ market[i]?.price }}</small>
-          <small v-if="comparison.days >= 2" class="comparison">{{ comparePrice(row) }}</small>
         </label>
+        <p v-if="!error && !valid" role="alert" class="negative">请填入 1 至 999999 的整数。</p>
+        <small v-if="comparison.days >= 2"
+          >共 {{ comparison.days }} 天有记录。近 30 天均价按每天最后一次确认价计算。</small
+        >
+        <small v-else>近 30 天有 {{ comparison.days }} 天记录。记满两天后可比较均价。</small>
       </div>
-      <p v-if="!error && !valid" role="alert" class="negative">请填入 1 至 999999 的整数。</p>
       <details v-if="history.length">
         <summary>行情记录 · {{ history.length }} 次</summary>
         <div v-for="r in history" :key="r.id" class="past">
@@ -183,123 +204,174 @@ onBeforeUnmount(() => {
     </template>
   </Modal>
 </template>
-
 <style scoped>
 .market {
   display: grid;
-  gap: 12px;
+  grid-template-columns: minmax(210px, 0.62fr) minmax(0, 1fr);
+  gap: 16px 24px;
   font-size: 14px;
-  line-height: 1.65;
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
 }
+.market > small,
+.market > details {
+  grid-column: 1/-1;
+}
+.scan {
+  padding-right: 22px;
+  border-right: 1px solid var(--line);
+  align-self: stretch;
+}
+.upload,
 .head,
-.upload {
+.name {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
 }
 .upload {
-  background: var(--soft);
-  color: var(--accent);
-  border: 1px dashed var(--accent);
-  border-radius: 12px;
-  padding: 15px 10px;
+  width: 100%;
+  padding: 14px 8px;
+  border: 1px dashed color-mix(in srgb, var(--muted) 60%, transparent);
+  border-radius: var(--radius);
+  color: var(--blue);
   justify-content: center;
-  cursor: pointer;
+  text-align: left;
 }
-.upload img {
-  max-width: 45%;
-  max-height: 215px;
-  object-fit: contain;
+.upload:hover {
+  border-color: var(--select-line);
+  background: var(--selected);
 }
-.market small {
-  display: block;
+.upload small {
+  font-size: 12px;
+}
+figure {
+  display: grid;
+  gap: 9px;
+  justify-items: center;
+  margin-top: 18px;
+}
+figcaption {
   font-size: 13px;
   color: var(--muted);
 }
-.market .comparison {
-  color: var(--accent);
+figure img {
+  max-width: 100%;
+  max-height: 290px;
+  object-fit: contain;
+  border-radius: calc(var(--radius) / 2);
 }
-.prices {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
+.scan p {
+  margin: 12px 0;
+  font-size: 13px;
 }
-.prices input {
-  width: 100%;
-  margin: 4px 0;
+.market small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
 }
-.prices span small {
+.market .negative {
   color: var(--red);
-  display: inline;
 }
-.past {
-  padding: 12px 0;
+.head {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  font-size: 13px;
+  margin-bottom: 10px;
+}
+.price {
+  display: grid;
+  align-items: center;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr) 20% 28%;
+  text-align: right;
+}
+.price > :first-child {
+  text-align: left;
+}
+.headings {
+  font-size: 12px;
+  color: var(--muted);
+  padding-bottom: 6px;
+}
+.headings > :last-child {
+  padding-right: 10px;
+}
+label.price {
+  padding: 7px 0;
   border-top: 1px solid var(--line);
 }
-.market summary {
-  cursor: pointer;
-  padding: 10px 0;
-  color: var(--accent);
+.name {
+  flex-wrap: wrap;
+  row-gap: 3px;
 }
-.upload {
-  padding: 19px 14px;
-  line-height: 1.75;
-  border-color: #83afa1;
+.name .comparison {
+  flex: 1 0 100%;
 }
-.upload:hover {
-  border-color: var(--accent);
-  background: #deefe7;
+.previous {
+  color: var(--muted);
 }
-.upload > svg {
-  width: 32px;
-  height: 32px;
-  stroke-width: 1.6;
-}
-.prices {
-  gap: 12px;
-  font-variant-numeric: tabular-nums;
-}
-.prices label {
-  padding: 10px;
-  border: 1px solid transparent;
-  border-radius: 10px;
-  background: var(--bg);
+.price input {
+  text-align: right;
   min-width: 0;
+  width: 100%;
+  font-weight: 600;
 }
-.prices label.changed {
-  background: #fbf6ea;
-  border-color: #e8d7b1;
+.changed input {
+  border-color: var(--select-line);
+  background: var(--selected);
+  color: var(--ink);
 }
-.prices label.changed > small:first-of-type {
-  color: var(--gold);
-}
-.prices label:focus-within {
-  border-color: var(--accent);
-}
-.prices label > span {
-  font-weight: 650;
-}
-.prices input {
-  font-weight: 650;
-  font-size: 16px;
-  min-width: 0;
+.quotes > small {
+  margin-top: 8px;
 }
 .market details {
   border-block: 1px solid var(--line);
 }
 .market summary {
+  cursor: pointer;
+  padding: 12px 0;
+  color: var(--blue);
   font-weight: 600;
 }
-@media (max-width: 530px) {
-  .prices {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+.past {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 700px) {
+  .market {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  .scan {
+    border-right: 0;
+    padding-right: 0;
   }
   .upload {
-    flex-wrap: wrap;
+    text-align: center;
+    padding-block: 9px;
   }
-  .upload img {
-    max-width: 100%;
+  .example {
+    display: none;
+  }
+  figure {
+    margin-top: 12px;
+  }
+  figure img {
+    max-height: 185px;
+  }
+  .price {
+    gap: 7px;
+    grid-template-columns: minmax(0, 1fr) 19% minmax(86px, 28%);
+  }
+  .price input {
+    padding-inline: 8px;
+  }
+  .head {
+    margin-bottom: 8px;
+  }
+  label.price {
+    padding: 5px 0;
   }
 }
 </style>
