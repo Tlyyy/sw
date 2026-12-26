@@ -21,7 +21,7 @@
   --track: #6d94cd;
   --select-line: #f8fdc7;
   --radius: 6px;
-  --font-display: "Microsoft YaHei", "PingFang SC", sans-serif;
+  --font-display: "方正兰亭圆_GBK_中", "FZLanTingYuan-DB-GBK", "Microsoft YaHei", "PingFang SC", sans-serif;
   --inset: inset 0 1px 3px #3a6bad4a, 0 1px #c2eaff;
   --rim: inset 0 1px #c2eaff, 0 1px #6198d4, 0 2px 2px #3a6bad44;
   --frost: linear-gradient(#c3defa, #b3d1f5);
@@ -30,7 +30,7 @@
   --amber: linear-gradient(#efd89e, #e7c55a 32%, #e5c238 48%, #e8d449 73%, #ece263);
   --button: linear-gradient(#95caf5, #49a3ef 36%, #49a3ef 63%, #54befd);
   --title: 0 1px #3a6bad, 1px 0 #49a3ef, -1px 0 #49a3ef, 0 -1px #49a3ef;
-  font-family: Inter, "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  font-family: var(--font-display);
   font-size: 15px;
   font-variant-numeric: tabular-nums;
   line-height: 1.58;

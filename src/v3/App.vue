@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch } from "vue";
+import {
+  computed,
+  defineAsyncComponent,
+  onBeforeUnmount,
+  onMounted,
+  provide,
+  ref,
+  shallowRef,
+  watch,
+} from "vue";
 import { Database, KeyRound, ShieldCheck, Cloud, LockKeyhole, BookOpen, Search } from "lucide-vue-next";
 import { contextKey, type Page } from "./context";
 import { blankBook, shanghai, voidMovement, type Book } from "./model";
@@ -11,15 +20,6 @@ import type { AccountId } from "../domain/types";
 import Home from "./Home.vue";
 import Books from "./Books.vue";
 import Entries from "./Entries.vue";
-import { catalog } from "../data/catalog";
-import { buildPetViews } from "../domain/pets";
-import { publicAsset } from "../utils/publicAsset";
-import Portrait from "./assets/Portrait.vue";
-import { skillIcon } from "./assets/archive";
-
-const coverPets = buildPetViews(catalog)
-  .filter((pet) => pet.accountId === "FC" && pet.beastType)
-  .reverse();
 const Finder = defineAsyncComponent(() => import("./Finder.vue"));
 const searching = ref(false);
 function shortcut(event: KeyboardEvent) {
@@ -30,10 +30,10 @@ function shortcut(event: KeyboardEvent) {
   }
 }
 const pages = {
-  home: { title: "首页", icon: "乘胜", view: Home },
-  ledger: { title: "收支", icon: "高级审判", view: defineAsyncComponent(() => import("./ledger/Index.vue")) },
-  goals: { title: "养成", icon: "高级幸运", view: defineAsyncComponent(() => import("./goals/Index.vue")) },
-  assets: { title: "资产", icon: "体魄", view: defineAsyncComponent(() => import("./assets/Index.vue")) },
+  home: { title: "首页", view: Home },
+  ledger: { title: "收支", view: defineAsyncComponent(() => import("./ledger/Index.vue")) },
+  goals: { title: "养成", view: defineAsyncComponent(() => import("./goals/Index.vue")) },
+  assets: { title: "资产", view: defineAsyncComponent(() => import("./assets/Index.vue")) },
 };
 const local =
   (import.meta.env.DEV || import.meta.env.MODE === "test") &&
@@ -121,7 +121,9 @@ async function voidEntry(id: string) {
   const e = book.value.entries.find((row) => row.id === id);
   if (
     !e ||
-    !confirm("撤销 " + e.accountId + " 的“" + (e.note || "流水") + "”？关联转账和成长将一起撤销，原版本仍保留。")
+    !confirm(
+      "撤销 " + e.accountId + " 的“" + (e.note || "流水") + "”？关联转账和成长将一起撤销，原版本仍保留。",
+    )
   )
     return;
   await commit("撤销流水", (b) => voidMovement(b, id));
@@ -210,12 +212,13 @@ onBeforeUnmount(() => {
 
 <template>
   <div v-if="!vault" class="gate">
-    <section v-if="loading && !step" role="status" class="loading"><BookOpen :size="33" />正在打开万象册…</section>
+    <section v-if="loading && !step" role="status" class="loading">
+      <BookOpen :size="33" />正在打开万象册…
+    </section>
     <div v-else class="volume">
       <div class="cover">
         <h1>万象册</h1>
         <p>幻唐志 · 逍遥外传</p>
-        <div class="lineup"><Portrait v-for="p in coverPets" :key="p.id" :asset="p" /></div>
       </div>
       <form class="lock" @submit.prevent="open">
         <template v-if="loading"
@@ -245,7 +248,9 @@ onBeforeUnmount(() => {
           </button>
           <small
             ><ShieldCheck :size="16" />{{
-              migration ? "密码仅用于浏览器内解密，迁移过程不会写入云端。" : "在浏览器内解密，解锁不会覆盖原账本。"
+              migration
+                ? "密码仅用于浏览器内解密，迁移过程不会写入云端。"
+                : "在浏览器内解密，解锁不会覆盖原账本。"
             }}</small
           >
         </template>
@@ -267,7 +272,7 @@ onBeforeUnmount(() => {
           :aria-current="page === key ? 'page' : undefined"
           @click.prevent="go(key)"
         >
-          <img :src="publicAsset(skillIcon(p.icon)!)" alt="" />{{ p.title }}
+          {{ p.title }}
         </a>
       </nav>
       <div class="tools">
@@ -321,13 +326,13 @@ onBeforeUnmount(() => {
 .game-window {
   padding: 16px;
   position: relative;
-  border-radius: 18px;
-  border: 3px solid #8cc2ed;
-  background: linear-gradient(#75a3ce, var(--bg) 44px, var(--bg) calc(100% - 48px), #6a9ece);
+  border: 1px solid #7bb2df;
+  border-radius: 8px;
+  background: linear-gradient(#7ba8d4, var(--bg) 44px, var(--bg) calc(100% - 35px), #8db6e0);
   box-shadow:
-    inset 0 0 0 1px #85b4e4,
-    0 0 0 1px #6198d4,
-    0 3px 10px #043162;
+    0 0 0 2px #396593,
+    inset 0 1px 2px #b7eaff,
+    0 6px 22px #001f4144;
 }
 .volume {
   width: min(100%, 465px);
@@ -341,8 +346,7 @@ onBeforeUnmount(() => {
 nav,
 nav a,
 .tools,
-.tools button,
-.lineup {
+.tools button {
   display: flex;
   align-items: center;
 }
@@ -350,56 +354,24 @@ nav a,
   gap: 16px;
   color: #fff4c4;
 }
-.volume h1,
+.cover {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  align-items: baseline;
+  padding: 12px 6px;
+  margin: -22px -28px 22px;
+  color: white;
+  font-size: 14px;
+  text-shadow: 0 1px var(--blue);
+  border-bottom: 1px solid #78a6d6;
+  box-shadow: 0 1px #bae3ff;
+}
+.cover h1,
 .brand strong {
   color: white;
-  font: 700 30px/1.2 var(--font-display);
-  letter-spacing: 0.03em;
-  text-shadow: var(--title);
-}
-.cover {
-  text-align: center;
-}
-.cover h1 {
-  font-size: 46px;
-  padding: 15px 0 6px;
-}
-.cover p {
-  color: white;
-  text-shadow: 0 1px var(--ink);
-  font-size: 15px;
-  letter-spacing: 0.16em;
-  margin-bottom: 16px;
-}
-.cover {
-  margin: -22px -28px 25px;
-  border-radius: 14px 14px 0 0;
-  background: linear-gradient(#6198d4, #7cb6eb 25%, #94c0ef);
-  box-shadow:
-    inset 0 1px 6px #87e2ff,
-    0 2px #4987ce,
-    0 3px #edffff;
-  padding: 9px 12px 0;
-}
-.lineup {
-  justify-content: center;
-  gap: 8px;
-  transform: translateY(9px);
-}
-.lineup .portrait {
-  --portrait: clamp(55px, 15vw, 77px);
-  box-shadow:
-    0 0 0 2px #f5faff,
-    0 0 0 4px #4e8fd3,
-    0 5px 9px #28487991;
-}
-.lineup .portrait:nth-child(2) {
-  --portrait: clamp(72px, 20vw, 96px);
-  z-index: 1;
-  box-shadow:
-    0 0 0 3px var(--select-line),
-    0 0 0 4px var(--border),
-    0 6px 9px #28487991;
+  font-size: 21px;
+  letter-spacing: 0.04em;
 }
 .lock {
   display: grid;
@@ -446,87 +418,56 @@ nav a,
 }
 .mast,
 main {
-  width: min(1250px, calc(100% - 60px));
+  width: min(1280px, calc(100% - 40px));
   margin: auto;
 }
 .mast {
   justify-content: space-between;
-  gap: 18px;
-  padding: 21px 1px 22px;
+  gap: 16px;
+  min-height: 64px;
+  color: #deeeff;
 }
 .brand {
-  gap: 9px;
-  border-radius: 12px;
-  color: #deeeff;
-  width: 230px;
+  gap: 10px;
+  align-items: baseline;
+  color: inherit;
+  width: 225px;
 }
 .brand small {
   font-size: 12px;
-  letter-spacing: 0.05em;
-  padding-left: 4px;
 }
 nav {
-  gap: 8px;
+  gap: 5px;
   justify-content: center;
 }
 nav a {
-  color: #e8f6ff;
+  color: inherit;
+  min-height: 38px;
   justify-content: center;
-  gap: 9px;
-  padding: 5px 18px 5px 6px;
-  font-weight: 700;
-  font-size: 17px;
-  letter-spacing: 0.08em;
-  background: var(--button);
-  border: 1px solid #67a3d2;
-  border-radius: 7px;
-  box-shadow: var(--rim);
-  text-shadow: 0 1px var(--ink);
-}
-nav img {
-  width: 38px;
-  height: 38px;
-  border-radius: 7px;
-  box-shadow:
-    0 0 0 1px #133667,
-    0 0 0 2px #6199d9;
+  min-width: 78px;
+  padding: 0 12px;
+  font-size: 16px;
 }
 nav a[aria-current] {
-  background: var(--selected);
-  color: var(--ink);
-  text-shadow: none;
-  border-color: var(--select-line);
-  box-shadow:
-    inset 0 0 0 1px var(--select-line),
-    0 2px 3px #043162;
-}
-nav a[aria-current] img {
-  box-shadow:
-    0 0 0 1px var(--border),
-    0 0 0 2px var(--select-line);
+  color: var(--soft);
+  box-shadow: inset 0 -2px var(--soft);
 }
 .tools {
-  gap: 10px;
+  gap: 8px;
   justify-content: flex-end;
-  width: 230px;
+  width: 225px;
 }
 .tools button {
   gap: 7px;
   justify-content: center;
-  color: #d8edff;
-  font-size: 14px;
-  border-radius: 20px;
   min-height: 38px;
   min-width: 38px;
-  background: #091e4280;
-  border: 1px solid #4877a8;
-  box-shadow:
-    inset 0 2px 4px #04183c80,
-    0 1px 0 #70b8ff47;
+  font-size: 14px;
 }
 .tools .manage {
-  padding: 0 14px;
+  padding: 0 8px;
 }
+
 main {
   padding-bottom: 50px;
 }
@@ -559,137 +500,61 @@ main {
 @media (hover: hover) {
   .tools button:hover,
   nav a:hover {
-    filter: brightness(1.15);
-    color: #fff6ad;
-  }
-  nav a[aria-current]:hover {
-    color: var(--ink);
+    color: white;
   }
 }
-@media (max-width: 1090px) {
+@media (max-width: 900px) {
   .brand,
   .tools {
     width: auto;
   }
-  .brand {
-    flex-direction: column;
-    gap: 0;
-  }
-  .brand strong {
-    font-size: 28px;
-  }
   .brand small {
-    font-size: 10px;
-  }
-  nav a {
-    padding-right: 12px;
-    font-size: 15px;
-  }
-  nav img {
-    width: 32px;
-    height: 32px;
-  }
-  .mast,
-  main {
-    width: calc(100% - 38px);
-  }
-  .tools {
-    gap: 6px;
-  }
-  .tools .manage {
-    padding: 0 10px;
-  }
-}
-@media (max-width: 895px) {
-  .tools .manage {
-    padding: 0;
-  }
-  .manage span {
     display: none;
   }
-  nav {
-    gap: 5px;
-  }
   nav a {
-    gap: 6px;
-    padding-right: 9px;
+    min-width: 64px;
   }
 }
 @media (max-width: 760px) {
   .mast,
   main {
-    width: calc(100% - 24px);
+    width: calc(100% - 16px);
   }
   .mast {
-    padding: calc(12px + env(safe-area-inset-top)) 4px 14px;
-    gap: 6px;
+    min-height: 52px;
+    padding: env(safe-area-inset-top) 5px 0;
+    gap: 5px;
   }
-  .brand {
-    align-items: flex-start;
+  .tools {
     gap: 3px;
   }
-  .brand small {
-    font-size: 10px;
-  }
   .tools .manage {
-    padding: 0 9px;
-  }
-  .manage span {
-    display: block;
-    font-size: 12px;
+    padding: 0 3px;
+    font-size: 13px;
   }
   main {
-    padding-bottom: calc(98px + env(safe-area-inset-bottom));
+    padding-bottom: calc(68px + env(safe-area-inset-bottom));
   }
   .game-window {
-    padding: 10px 8px;
-    border-width: 2px;
-    border-radius: 13px;
-    box-shadow:
-      inset 0 0 0 1px #69aff2,
-      0 0 0 2px #2366aa,
-      0 0 0 3px #70b9e7,
-      0 0 0 4px #102c5f;
+    padding: 10px 7px;
   }
   nav {
     position: fixed;
-    bottom: 0;
-    left: 0;
-    right: 0;
     z-index: 30;
-    background: linear-gradient(#053764, #043162);
-    border-top: 2px solid #78c3f1;
-    box-shadow: 0 -3px 8px #112c6047;
-    padding: 4px 8px calc(5px + env(safe-area-inset-bottom));
+    inset: auto 0 0;
+    padding: 0 6px env(safe-area-inset-bottom);
+    background: #043162;
+    border-top: 1px solid var(--border);
   }
   nav a {
     flex: 1;
-    flex-direction: column;
-    background: none;
-    padding: 3px 0;
-    font-size: 12px;
-    box-shadow: none;
-    border: none;
-    gap: 3px;
-    border-radius: 8px;
+    min-height: 48px;
   }
   nav a[aria-current] {
-    background: transparent;
-    box-shadow: none;
-    color: var(--select-line);
-    text-shadow: none;
-  }
-  nav img {
-    width: 33px;
-    height: 33px;
-  }
-  nav a[aria-current] img {
-    box-shadow:
-      0 0 0 2px var(--select-line),
-      0 0 11px #47e0d3;
+    box-shadow: inset 0 2px var(--soft);
   }
   .toast {
-    bottom: calc(85px + env(safe-area-inset-bottom));
+    bottom: calc(60px + env(safe-area-inset-bottom));
   }
 }
 @media (max-width: 380px) {

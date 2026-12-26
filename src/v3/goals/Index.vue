@@ -15,7 +15,7 @@ import {
 import { accountIds, type AccountId } from "../../domain/types";
 import { formatGemLevel } from "../../domain/gems";
 import { useBook } from "../context";
-import PetSkills from "../assets/PetSkills.vue";
+import SourceWindow from "../assets/SourceWindow.vue";
 import { beastStages } from "../assets/archive";
 import GemIcon from "./GemIcon.vue";
 import Portrait from "../assets/Portrait.vue";
@@ -28,7 +28,7 @@ import Budget from "./Budget.vue";
 import Market from "./Market.vue";
 import Settlement from "./Settlement.vue";
 
-const { book, today, focus, inventory, go } = useBook();
+const { book, today, focus, inventory, go, toast } = useBook();
 const selected = ref<AccountId>("FC");
 const tab = ref("beast");
 const pane = ref<"market" | "budget" | "">("");
@@ -41,6 +41,7 @@ const page = computed(() => plan(book.value, today.value, showingBeasts.value ? 
 const current = computed(() => page.value.accounts.find((a) => a.accountId === selected.value)!);
 const beast = computed(() => current.value.beasts[petIndex.value]);
 const gem = computed(() => current.value.items[slotIndex.value]);
+const asset = computed(() => (showingBeasts.value ? beast.value?.pet : gem.value?.item));
 const stepPercent = computed(() => {
   const step = gem.value?.item.gem.progress;
   return step?.required ? Math.min(100, ((step.current ?? 0) * 100) / step.required) : 0;
@@ -60,10 +61,6 @@ const timeLeft = computed(() =>
 const finished = computed(
   () => current.value.done === current.value.stages && (showingBeasts.value || !current.value.gap),
 );
-function statPercent(value: string) {
-  const [current, max] = value.split("/").map(Number);
-  return max > 0 && Number.isFinite(current) ? Math.max(0, Math.min(100, (current * 100) / max)) : 0;
-}
 const observation = computed(() => latest(book.value, today.value));
 const cards = computed(() => {
   const items = page.value.goals.map((goal, i) => ({
@@ -105,24 +102,39 @@ watch(
     if (accountIds.includes(key as AccountId)) selected.value = key as AccountId;
     if (["beast", "13", "14"].includes(key)) tab.value = key;
     if (!key) return;
-    const owner = page.value.accounts.find(
-      (a) => a.beasts.some((b) => b.pet.id === key) || a.items.some((g) => g.item.id === key),
-    );
-    if (owner) {
-      inspect(owner.accountId);
-      const pet = owner.beasts.findIndex((b) => b.pet.id === key);
-      if (pet >= 0) {
-        petIndex.value = pet;
-        tab.value = "beast";
-      } else {
-        slotIndex.value = owner.items.findIndex((g) => g.item.id === key);
-        tab.value = page.value.target;
-      }
-    }
+    const upgrade = key.startsWith("upgrade|");
+    selectAsset(upgrade ? key.slice("upgrade|".length) : key, upgrade);
     focus.value = "";
   },
   { immediate: true },
 );
+function selectAsset(id: string, upgrade = false) {
+  const owner = page.value.accounts.find(
+    (a) => a.beasts.some((b) => b.pet.id === id) || a.items.some((g) => g.item.id === id),
+  );
+  if (!owner) return;
+  const pet = owner.beasts.findIndex((b) => b.pet.id === id);
+  if (pet >= 0 && upgrade) return;
+  if (selected.value !== owner.accountId) inspect(owner.accountId);
+  if (pet >= 0) {
+    petIndex.value = pet;
+    tab.value = "beast";
+    return;
+  }
+  slotIndex.value = owner.items.findIndex((g) => g.item.id === id);
+  tab.value = page.value.target;
+  if (!upgrade) return;
+
+  // The source image is historical. Preview only the current ledger's next
+  // step, even if the configured goal has already been met.
+  const row = gem.value;
+  if (row.gap) action.value = row;
+  else if (row.step) {
+    action.value = plan(book.value, today.value, row.step)
+      .accounts.find((a) => a.accountId === owner.accountId)
+      ?.items.find((g) => g.item.id === id);
+  } else toast("这件装备已达最高段位。");
+}
 function inspect(id: AccountId) {
   selected.value = id;
   petIndex.value = 0;
@@ -156,7 +168,9 @@ function budgetSaved(level: string) {
       </div>
       <div class="actions">
         <button class="btn" @click="pane = 'market'"><ScanLine :size="17" />宝石行情</button>
-        <button class="btn primary" @click="pane = 'budget'"><SlidersHorizontal :size="17" />目标与预算</button>
+        <button class="btn primary" @click="pane = 'budget'">
+          <SlidersHorizontal :size="17" />目标与预算
+        </button>
       </div>
     </header>
     <section ref="workspace" class="workshop" aria-label="账号养成明细">
@@ -216,46 +230,38 @@ function budgetSaved(level: string) {
             </template>
           </div>
           <div class="picker-progress">
-            <span>{{ selected }} · {{ showingBeasts ? "神兽毕业" : formatGemLevel(page.target) + " 宝石" }}</span>
+            <span
+              >{{ selected }} · {{ showingBeasts ? "神兽毕业" : formatGemLevel(page.target) + " 宝石" }}</span
+            >
             <div class="bar">
               <i :style="{ width: progress(current) + '%' }"></i><b>{{ progress(current) }}%</b>
             </div>
           </div>
         </div>
 
+        <SourceWindow
+          v-if="asset"
+          class="source"
+          :key="asset.id"
+          :asset="asset"
+          @open="go('assets', $event)"
+          @skill="go('assets', 'skill|' + $event)"
+          @gear="selectAsset($event)"
+          @upgrade="selectAsset($event, true)"
+        >
+          <button class="more-info" @click="go('assets', asset.id)">
+            查看档案 <ArrowUpRight :size="14" />
+          </button>
+        </SourceWindow>
+
         <template v-if="showingBeasts && beast">
-          <div class="character">
-            <div class="hero">
-              <Portrait :asset="beast.pet" />
-              <div class="name">
-                <h2>{{ beast.pet.name }}</h2>
-                <span>{{ beast.pet.role.primary }} · #{{ beast.pet.sourceRecordId }}</span>
-                <p v-if="beast.pet.level">
-                  {{ beast.pet.level }} 级 <span v-if="beast.pet.talent">· 天资 {{ beast.pet.talent }}</span>
-                </p>
-                <button class="btn small" @click="go('assets', beast.pet.id)">
-                  查看档案 <ArrowUpRight :size="14" />
-                </button>
-              </div>
-            </div>
-            <div class="aptitudes">
-              <div v-for="[key, value] in beast.pet.aptitudes" :key="key" class="stat">
-                <span>{{ key }}</span>
-                <div class="bar">
-                  <i :style="{ width: statPercent(value) + '%' }"></i><b>{{ value }}</b>
-                </div>
-              </div>
-            </div>
-            <dl class="basic">
-              <div v-for="[key, value] in beast.pet.panel" :key="key">
-                <dt>{{ key }}</dt>
-                <dd>{{ value }}</dd>
-              </div>
-            </dl>
-            <PetSkills class="skills" :pet="beast.pet" />
-          </div>
           <div class="forge well">
-            <h2>神兽养成</h2>
+            <h2>账本 · 神兽养成</h2>
+            <p class="current">
+              {{ selected }} · {{ beast.pet.name }} · {{ beast.pet.role.primary }} #{{
+                beast.pet.sourceRecordId
+              }}
+            </p>
             <div class="stat">
               <span>毕业进度</span>
               <div class="bar">
@@ -288,47 +294,20 @@ function budgetSaved(level: string) {
                 <b>{{ amount(current.need.beasts) }}</b> 万银子 · <b>{{ current.need.eggs }}</b> 个蛋 ·
                 <b>{{ current.need.shards }}</b> 片内丹
               </p>
-              <p v-if="current.balance">预计毕业　{{ duration(timeLeft, finished) }} {{ dateOf(timeLeft) }}</p>
+              <p v-if="current.balance">
+                预计毕业　{{ duration(timeLeft, finished) }} {{ dateOf(timeLeft) }}
+              </p>
             </div>
           </div>
         </template>
 
         <template v-else-if="gem">
-          <div class="character">
-            <div class="hero">
-              <Portrait :asset="gem.item" />
-              <div class="name">
-                <h2>{{ gem.item.name }}</h2>
-                <span>{{ gem.item.slot }} · {{ gem.item.type }}</span>
-                <p v-if="gem.item.durability">耐久 {{ gem.item.durability }}</p>
-                <button class="btn small" @click="go('assets', gem.item.id)">
-                  查看档案 <ArrowUpRight :size="14" />
-                </button>
-              </div>
-            </div>
-            <div class="gear-text">
-              <h3>装备属性</h3>
-              <p>{{ gem.item.attributes.join("、") || "—" }}</p>
-              <p v-if="gem.item.effects.length" class="effect">{{ gem.item.effects.join("、") }}</p>
-              <h3>宝石属性</h3>
-              <p>
-                {{ gem.item.gem.name }} · {{ formatGemLevel(gem.item.gem.level) }} ·
-                {{ gem.item.gem.effect || "待核对" }}
-              </p>
-            </div>
-            <div class="next-stage" v-if="gem.item.gem.progress">
-              <h3>镶嵌进度</h3>
-              <div class="bar">
-                <i :style="{ width: stepPercent + '%' }"></i>
-                <b>{{ gem.item.gem.progress.current ?? "—" }} / {{ gem.item.gem.progress.required ?? "—" }}</b>
-              </div>
-              <p v-if="gem.gap && gem.step">
-                升至 {{ formatGemLevel(gem.step) }} 还差 {{ amount(gem.stepGap) }} 颗
-              </p>
-            </div>
-          </div>
           <div class="forge well">
-            <h2>宝石镶嵌</h2>
+            <h2>账本 · 宝石镶嵌</h2>
+            <p class="current">
+              {{ selected }} · {{ gem.item.name }} · {{ gem.item.slot }} ·
+              {{ formatGemLevel(gem.item.gem.level) }}
+            </p>
             <div class="stone">
               <GemIcon :name="gem.item.gem.name" />
               <div>
@@ -336,6 +315,18 @@ function budgetSaved(level: string) {
                 <span>{{ amount(gem.price) }} 银币 / 颗</span>
               </div>
             </div>
+            <div class="stat" v-if="gem.item.gem.progress">
+              <span>本段进度</span>
+              <div class="bar">
+                <i :style="{ width: stepPercent + '%' }"></i>
+                <b
+                  >{{ gem.item.gem.progress.current ?? "—" }} / {{ gem.item.gem.progress.required ?? "—" }}</b
+                >
+              </div>
+            </div>
+            <p class="next-step" v-if="gem.gap && gem.step">
+              升至 {{ formatGemLevel(gem.step) }} 还差 {{ amount(gem.stepGap) }} 颗
+            </p>
             <div class="stat">
               <span
                 >{{ formatGemLevel(page.target)
@@ -373,7 +364,9 @@ function budgetSaved(level: string) {
               <p>
                 还差 <b>{{ amount(current.gap) }}</b> 颗，约 <b>{{ amount(current.need.gems) }}</b> 万银币
               </p>
-              <p v-if="current.balance">预计全部达标　{{ duration(timeLeft, finished) }} {{ dateOf(timeLeft) }}</p>
+              <p v-if="current.balance">
+                预计全部达标　{{ duration(timeLeft, finished) }} {{ dateOf(timeLeft) }}
+              </p>
             </div>
           </div>
         </template>
@@ -382,7 +375,8 @@ function budgetSaved(level: string) {
         <b>{{ selected }} 库存</b>
         <span v-if="current.balance"
           >可用 {{ amount(current.balance.silverWan) }} 万银子 · 专用蛋 {{ current.balance.dedicatedEggs }} ·
-          普通蛋 {{ current.balance.regularEggs }} · 内丹碎片 {{ current.balance.innerShardCount ?? "待补" }}</span
+          普通蛋 {{ current.balance.regularEggs }} · 内丹碎片
+          {{ current.balance.innerShardCount ?? "待补" }}</span
         >
         <span v-else>录入五号库存后，可查看资源缺口和预计达标时间。</span>
         <span v-if="current.balance && current.estimate.unknown" class="negative"
@@ -395,7 +389,9 @@ function budgetSaved(level: string) {
       <div v-if="current.next" class="recommend">
         <b>近期可推进</b>
         <span>{{ current.next.label }} · {{ current.next.detail }}</span>
-        <button class="btn small" @click="action = current.next.goal">记录进度 <ArrowRight :size="14" /></button>
+        <button class="btn small" @click="action = current.next.goal">
+          记录进度 <ArrowRight :size="14" />
+        </button>
       </div>
     </section>
     <details class="log">
@@ -431,7 +427,9 @@ function budgetSaved(level: string) {
           >
           <span v-else>估价 {{ amount(a.need.gems) }} 万银币</span>
           <span v-if="observation">周预算 {{ a.weekly === null ? "—" : amount(a.weekly) + " 万" }}</span>
-          <span v-if="observation">全部达标 {{ duration(a.estimate.weeks, a.done === a.stages && !a.gap) }}</span>
+          <span v-if="observation"
+            >全部达标 {{ duration(a.estimate.weeks, a.done === a.stages && !a.gap) }}</span
+          >
         </button>
       </div>
       <p class="note">
@@ -484,7 +482,7 @@ function budgetSaved(level: string) {
 .routes,
 .account-tabs,
 .routes button,
-.hero,
+.more-info,
 .slots button,
 .stat,
 .task,
@@ -550,7 +548,7 @@ function budgetSaved(level: string) {
 .chamber {
   display: grid;
   gap: var(--space);
-  grid-template-columns: minmax(175px, 0.67fr) minmax(0, 1.65fr) minmax(268px, 1fr);
+  grid-template-columns: clamp(175px, 16cqi, 194px) minmax(0, 1fr) clamp(268px, 24cqi, 300px);
 }
 .chamber > * {
   min-width: 0;
@@ -563,8 +561,7 @@ function budgetSaved(level: string) {
   border: 1px solid var(--border);
   box-shadow: var(--inset);
 }
-.well h2,
-.character h3 {
+.well h2 {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -578,9 +575,7 @@ function budgetSaved(level: string) {
   min-height: 41px;
 }
 .well h2:before,
-.well h2:after,
-.character h3:before,
-.character h3:after {
+.well h2:after {
   content: "";
   height: 2px;
   width: 16%;
@@ -615,9 +610,6 @@ function budgetSaved(level: string) {
     0 2px 4px color-mix(in srgb, var(--blue) 45%, transparent);
 }
 .slots small,
-.name p,
-.name > span,
-.next-stage p,
 .stone span {
   display: block;
   font-size: 13px;
@@ -642,42 +634,28 @@ function budgetSaved(level: string) {
   outline: 2px solid var(--wash);
   box-shadow: 0 2px 4px color-mix(in srgb, var(--blue) 38%, transparent);
 }
-.character {
-  display: grid;
-  align-content: center;
-  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
-  gap: 20px 14px;
-  padding: 18px 14px;
-  background: var(--pet);
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
-  box-shadow: var(--inset);
+.source {
+  align-self: start;
+  min-width: 0;
 }
-.hero {
-  --portrait: clamp(84px, 9.25cqi, 110px);
-  gap: 12px;
+.more-info {
+  min-height: 32px;
+  gap: 3px;
 }
-.name {
-  display: grid;
-  gap: 5px;
+.current,
+.next-step {
+  font-size: 14px;
+  text-align: center;
 }
-.name h2 {
-  font-size: 21px;
-  text-shadow: 0 1px var(--wash);
-}
-.name p,
-.name span {
+.current {
   color: var(--ink);
+  font-weight: 600;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
 }
-.name .btn {
-  justify-self: start;
-  margin-top: 5px;
-}
-.aptitudes,
-.basic {
-  display: grid;
-  align-content: center;
-  gap: 7px;
+.next-step {
+  color: var(--positive);
+  margin-top: -8px;
 }
 .stat {
   font-size: 14px;
@@ -725,24 +703,6 @@ function budgetSaved(level: string) {
 }
 .stat .bar {
   flex: 1;
-}
-.basic {
-  gap: 4px 16px;
-  font-size: 14px;
-  padding: 0 10px;
-}
-.basic div {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding-bottom: 3px;
-  border-bottom: 1px solid var(--line);
-}
-.basic dt {
-  color: var(--label);
-}
-.basic dd {
-  font-weight: 600;
 }
 .forge {
   padding: 0 14px 12px;
@@ -810,15 +770,6 @@ function budgetSaved(level: string) {
   font-size: 16px;
   color: var(--ink);
 }
-.smithy .character {
-  grid-template-columns: minmax(0, 1fr);
-  padding-inline: clamp(15px, 4cqi, 58px);
-}
-.smithy .hero {
-  justify-content: center;
-  gap: 20px;
-  --portrait: 82px;
-}
 .smithy .slots {
   gap: 4px;
 }
@@ -832,22 +783,6 @@ function budgetSaved(level: string) {
 }
 .smithy .earned {
   margin-top: 4px;
-}
-.gear-text,
-.next-stage {
-  display: grid;
-  gap: 10px;
-  text-align: center;
-}
-.gear-text h3,
-.next-stage h3 {
-  font-size: 17px;
-}
-.gear-text p {
-  color: var(--positive);
-}
-.gear-text .effect {
-  color: var(--red);
 }
 .stone {
   --gem-size: 58px;
@@ -953,32 +888,15 @@ function budgetSaved(level: string) {
 }
 @container goals (max-width:1100px) {
   .chamber {
-    grid-template-columns: 185px minmax(0, 1fr) minmax(245px, 0.88fr);
-  }
-  .character {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-  }
-  .hero {
-    justify-content: center;
-    --portrait: 96px;
-  }
-  .aptitudes {
-    gap: 4px;
-  }
-  .skills {
-    --skill-cols: 6;
-  }
-  .basic {
-    display: none;
+    grid-template-columns: 175px minmax(0, 1fr) 245px;
   }
   .switches button {
     padding-inline: 11px;
   }
 }
-@container goals (max-width:850px) {
+@container goals (max-width:970px) {
   .chamber {
-    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) clamp(232px, 30cqi, 288px);
   }
   .picker {
     grid-column: 1/-1;
@@ -1066,49 +984,6 @@ function budgetSaved(level: string) {
   .chamber {
     grid-template-columns: minmax(0, 1fr);
   }
-  .character {
-    grid-template-columns: 1fr 1fr;
-    gap: 10px;
-    padding: 10px;
-  }
-  .hero {
-    --portrait: clamp(62px, 19cqi, 90px);
-    gap: 6px;
-  }
-  .name {
-    gap: 3px;
-  }
-  .name h2 {
-    font-size: 17px;
-  }
-  .name p,
-  .name span,
-  .slots small {
-    font-size: 12px;
-  }
-  .name .btn {
-    font-size: 12px;
-    min-height: 30px;
-    padding: 4px 7px;
-  }
-  .stat {
-    font-size: 12px;
-    gap: 5px;
-  }
-  .aptitudes .bar {
-    height: 16px;
-  }
-  .aptitudes .bar b {
-    font-size: 11px;
-    line-height: 14px;
-  }
-  .skills {
-    grid-column: 1/-1;
-    --skill-cols: 12;
-    --skill-gap: 2px;
-    --skill-border: 1px;
-    --skill-font: 9px;
-  }
   .forge {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -1128,25 +1003,6 @@ function budgetSaved(level: string) {
   .task .btn {
     min-height: 40px;
   }
-  .smithy .character {
-    padding: 10px 13px;
-    gap: 8px;
-  }
-  .smithy .hero {
-    --portrait: 60px;
-  }
-  .gear-text,
-  .next-stage {
-    gap: 5px;
-    font-size: 13px;
-  }
-  .gear-text h3 {
-    display: none;
-  }
-  .gear-text p:nth-of-type(1),
-  .gear-text .effect {
-    display: none;
-  }
   .stock,
   .recommend {
     font-size: 13px;
@@ -1160,25 +1016,6 @@ function budgetSaved(level: string) {
   }
 }
 @container goals (max-width:500px) {
-  .character {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .hero {
-    justify-content: center;
-    gap: 16px;
-    --portrait: 88px;
-  }
-  .aptitudes {
-    display: none;
-  }
-  .skills {
-    --skill-cols: 6;
-    --skill-gap: 4px;
-    --skill-font: 11px;
-    max-width: 285px;
-    justify-self: center;
-    width: 100%;
-  }
   .slots button {
     padding-inline: 2px;
   }

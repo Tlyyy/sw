@@ -185,12 +185,30 @@ watch(
     if (!value) return;
     account.value = accountOf(value) ?? "";
     if (categories.includes(value as Category)) switchTo(value as Category);
-    if (byId.value.has(value)) open(value);
+    if (value.startsWith("skill|")) {
+      switchTo("技能");
+      inspectSkill(value.slice(6));
+    }
+    const item = byId.value.get(value);
+    if (item) {
+      switchTo("gem" in item ? "装备" : "宠物");
+      open(value);
+    }
     focus.value = "";
   },
   { immediate: true },
 );
 
+function inspectSkill(label: string) {
+  const name = skillName(label);
+  skill.value = skillList.value.rows.find((row) => row.name === name) ?? {
+    name,
+    type: "档案补充",
+    certainty: "见原图",
+    icon: "",
+    note: "此技能见于历史截图，当前技能库未收录。",
+  };
+}
 function fromIds(ids: string[]) {
   return ids.flatMap((id) => byId.value.get(id) ?? []);
 }
@@ -354,7 +372,7 @@ function compare(ids: string[]) {
         :filter="filter"
         :metric="sortKey"
         @open="open"
-        @skill="(name) => (skill = skillList.rows.find((row) => row.name === skillName(name)))"
+        @skill="inspectSkill"
         @history="
           (id) => {
             open(id);

@@ -17,8 +17,9 @@ import {
   Check,
 } from "lucide-vue-next";
 import { catalog } from "../data/catalog";
-import PetSkills from "./assets/PetSkills.vue";
-import { nameplate } from "./assets/archive";
+import SourceWindow from "./assets/SourceWindow.vue";
+import { formatGemLevel } from "../domain/gems";
+import { nameplate, gemProgress } from "./assets/archive";
 import { useBook } from "./context";
 import { dateRange, reconcile, report, balanceOf, latest, shiftDay } from "./ledger/engine";
 import { fmt, tone, shortDay } from "./ledger/display";
@@ -33,12 +34,14 @@ const companion = ref(0);
 const dossier = ref<HTMLElement>();
 const active = computed(() => profiles.value[selected.value]);
 const beast = computed(() => active.value.beasts[companion.value]);
-const aptitudes = computed(() =>
-  beast.value.pet.aptitudes.slice(0, 5).map(([label, value]) => {
-    const [current, max] = value.split("/").map(Number);
-    return { label, value, percent: max ? Math.max(0, Math.min(100, (current / max) * 100)) : 0 };
-  }),
+const slot = ref("武器");
+const gear = computed(
+  () => active.value.items.find(({ item }) => item.slot === slot.value)?.item ?? active.value.items[0].item,
 );
+function selectGear(id: string) {
+  const gear = active.value.items.find(({ item }) => item.id === id);
+  if (gear) slot.value = gear.item.slot;
+}
 function pick(index: number) {
   selected.value = index;
   dossier.value?.scrollIntoView({ block: "nearest" });
@@ -91,7 +94,13 @@ const supplies = computed(() => [
 ]);
 const archiveStats = [
   { key: "宠物", icon: PawPrint, label: "宠物", value: catalog.pets.length, unit: "只" },
-  { key: "神兽", icon: Crown, label: "神兽", value: catalog.pets.filter((p) => p.beastType).length, unit: "只" },
+  {
+    key: "神兽",
+    icon: Crown,
+    label: "神兽",
+    value: catalog.pets.filter((p) => p.beastType).length,
+    unit: "只",
+  },
   { key: "装备", icon: Swords, label: "装备", value: catalog.equipment.length, unit: "件" },
   { key: "技能", icon: BookOpen, label: "技能", value: catalog.skills.length, unit: "项" },
 ];
@@ -121,7 +130,8 @@ const totals = computed(() => {
   return metrics;
 });
 const pending = computed(
-  () => series.value.rows.filter((r) => r.status === "pending" && r.entry.effectiveDate <= today.value).length,
+  () =>
+    series.value.rows.filter((r) => r.status === "pending" && r.entry.effectiveDate <= today.value).length,
 );
 const footTab = ref("");
 const panes = computed(() => [
@@ -161,95 +171,17 @@ const week = computed(() => {
         </button>
       </div>
     </div>
-    <section class="adventure" aria-label="角色窗口">
-      <div class="roles" aria-label="选择账号">
-        <button
-          v-for="(a, i) in accounts"
-          :key="a.id"
-          :aria-label="'切换到 ' + a.id"
-          :aria-pressed="selected === i"
-          @click="selected = i"
-        >
-          <Portrait :asset="a.avatar" /><span>{{ a.id }}</span>
-        </button>
-      </div>
-
-      <div ref="dossier" class="character" id="account-assets">
-        <div class="companions">
+    <section ref="dossier" class="adventure" aria-label="角色窗口" id="account-assets">
+      <div class="barline">
+        <div class="roles" role="group" aria-label="选择账号">
           <button
-            v-for="(b, i) in active.beasts"
-            :key="b.pet.id"
-            :aria-pressed="companion === i"
-            @click="companion = i"
+            v-for="(a, i) in accounts"
+            :key="a.id"
+            :aria-label="'切换到 ' + a.id"
+            :aria-pressed="selected === i"
+            @click="selected = i"
           >
-            <Portrait :asset="b.pet" /><span>{{ nameplate(b.pet) }}</span>
-          </button>
-        </div>
-        <div class="petbook">
-          <section class="profile">
-            <button
-              class="feature"
-              :aria-label="'查看 ' + active.accountId + ' ' + nameplate(beast.pet) + ' 完整档案'"
-              @click="go('assets', beast.pet.id)"
-            >
-              <Portrait :asset="beast.pet" />
-              <span
-                ><strong>{{ beast.pet.name }}</strong>
-                <span
-                  >等级 <b>{{ beast.pet.level }}</b></span
-                >
-                <span
-                  >天资 <b>{{ beast.pet.talent }}</b></span
-                >
-                <span>{{ beast.pet.bloodline }}</span></span
-              >
-            </button>
-            <div class="stats">
-              <div v-for="[label, value] in beast.pet.panel" :key="label">
-                <span>{{ label }}</span
-                ><b>{{ value }}</b>
-              </div>
-            </div>
-            <button class="btn small" @click="go('assets', beast.pet.id)">查看宠物详情</button>
-          </section>
-          <div class="traits">
-            <div class="aptitudes">
-              <div v-for="stat in aptitudes" :key="stat.label">
-                <span>{{ stat.label }}</span
-                ><span class="gauge"
-                  ><i :style="{ width: stat.percent + '%' }" /><b>{{ stat.value }}</b></span
-                >
-              </div>
-            </div>
-            <div class="slots"><PetSkills :pet="beast.pet" @select="go('assets', beast.pet.id)" /></div>
-          </div>
-        </div>
-        <footer class="raising">
-          <span>养成</span>
-          <div class="gauge">
-            <i :style="{ width: beast.percent + '%' }" /><b>{{ beast.done }} / {{ beast.stages }}</b>
-          </div>
-          <button class="btn primary small" @click="go('goals', beast.pet.id)">
-            {{ beast.done === beast.stages ? "查看养成" : "去养成" }}
-          </button>
-        </footer>
-      </div>
-
-      <section class="bag">
-        <header>
-          <h2>{{ active.accountId }} · 装备</h2>
-          <button class="btn small" @click="go('assets', active.accountId)">查看档案</button>
-        </header>
-        <div class="equipment">
-          <button
-            v-for="{ item } in active.items"
-            :key="item.id"
-            :aria-label="item.slot + ' ' + item.name + ' ' + item.gem.name + ' ' + item.gem.level"
-            :title="item.name + ' · ' + item.gem.name + ' ' + item.gem.level"
-            @click="go('assets', item.id)"
-          >
-            <Portrait :asset="item" /><b>{{ item.slot }}</b
-            ><small>{{ item.gem.level }} 段</small>
+            {{ a.id }}
           </button>
         </div>
         <div class="wallet" v-if="active.stock">
@@ -277,8 +209,61 @@ const week = computed(() => {
             >神兽养成 <b>{{ active.done }} / {{ active.stages }} 项</b></span
           >
         </div>
-        <button class="btn small" @click="go('goals', 'market')">宝石行情</button>
-      </section>
+      </div>
+      <div class="windows">
+        <div class="character">
+          <div class="companions" role="group" aria-label="切换神兽">
+            <button
+              v-for="(b, i) in active.beasts"
+              :key="b.pet.id"
+              :aria-pressed="companion === i"
+              @click="companion = i"
+            >
+              {{ nameplate(b.pet) }}
+            </button>
+          </div>
+          <SourceWindow
+            :asset="beast.pet"
+            @open="go('assets', $event)"
+            @skill="go('assets', 'skill|' + $event)"
+          />
+          <div class="current">
+            <button class="feature" @click="go('assets', beast.pet.id)">
+              {{ beast.pet.name }}<ChevronRight :size="14" />
+            </button>
+            <span
+              >当前养成 <b>{{ beast.done }} / {{ beast.stages }}</b></span
+            >
+            <button class="btn primary small" @click="go('goals', beast.pet.id)">
+              {{ beast.done === beast.stages ? "查看养成" : "去养成" }}
+            </button>
+          </div>
+        </div>
+        <div class="bag">
+          <SourceWindow
+            :asset="gear"
+            @open="go('assets', $event)"
+            @gear="selectGear"
+            @upgrade="go('goals', 'upgrade|' + $event)"
+          />
+          <div class="current">
+            <button
+              class="gear-link"
+              :aria-label="gear.slot + ' ' + gear.name + ' 装备档案'"
+              @click="go('assets', gear.id)"
+            >
+              {{ gear.name }}<ChevronRight :size="14" />
+            </button>
+            <span
+              >当前{{ gear.gem.name }} <b>{{ formatGemLevel(gear.gem.level) }}</b></span
+            >
+            <span
+              >进度 <b>{{ gemProgress(gear.gem) }}</b></span
+            >
+            <button class="btn small" @click="go('goals', 'market')">宝石行情</button>
+          </div>
+        </div>
+      </div>
     </section>
     <section v-if="last && held" class="totals panel" aria-label="五号合计">
       <div class="supplies">
@@ -308,8 +293,9 @@ const week = computed(() => {
             :title="m.detail"
             @click="go('ledger', ['day', 'week', 'month'][i])"
           >
-            <span>{{ m.label }}</span
-            ><b :class="tone(m.value)">{{ m.value === null ? "待核算" : fmt(m.value, true) + " 万" }}</b>
+            <span>{{ m.label }}</span><b :class="tone(m.value)">{{
+              m.value === null ? "待核算" : fmt(m.value, true) + " 万"
+            }}</b>
           </button>
         </div>
         <button v-else-if="interval" class="interval" @click="go('ledger', 'inventory')">
@@ -377,8 +363,7 @@ const week = computed(() => {
               ><b>{{ fmt(r.stock.silverWan) }}</b
               ><i><em :style="{ width: (100 * r.stock.silverWan) / maxBalance + '%' }" /></i
             ></span>
-            <span>{{ r.stock.dedicatedEggs }}</span
-            ><span>{{ r.stock.regularEggs }}</span
+            <span>{{ r.stock.dedicatedEggs }}</span><span>{{ r.stock.regularEggs }}</span
             ><span>{{ r.stock.innerShardCount ?? "—" }}</span>
           </template>
           <template v-else>
@@ -388,8 +373,7 @@ const week = computed(() => {
                 >{{ r.done }} <small>/ {{ r.stages }}</small></b
               ><i><em :style="{ width: (100 * r.done) / r.stages + '%' }" /></i
             ></span>
-            <span>{{ r.count }}</span
-            ><span>{{ r.items.length }}</span>
+            <span>{{ r.count }}</span><span>{{ r.items.length }}</span>
           </template>
           <ChevronRight :size="15" />
         </button>
@@ -428,8 +412,7 @@ const week = computed(() => {
               @click="go('goals', ['beast', '13', '14'][i])"
               :title="i ? g.detail + '，按镶嵌颗数计算进度' : g.detail"
             >
-              <span>{{ g.name }}</span
-              ><small>{{ g.detail }}</small
+              <span>{{ g.name }}</span><small>{{ g.detail }}</small
               ><b>{{ g.percent }}<small>%</small></b>
               <i><em :style="{ width: g.percent + '%' }" /></i>
             </button>
@@ -454,15 +437,16 @@ const week = computed(() => {
               :disabled="d.date > today"
               @click="inventory(d.date)"
             >
-              <small>{{ d.week }}</small
-              ><b>{{ d.day }}</b
+              <small>{{ d.week }}</small><b>{{ d.day }}</b
               ><Check v-if="d.recorded" :size="12" />
             </button>
           </div>
           <button
             v-if="active.next"
             class="next"
-            @click="go('goals', 'pet' in active.next.goal ? active.next.goal.pet.id : active.next.goal.item.id)"
+            @click="
+              go('goals', 'pet' in active.next.goal ? active.next.goal.pet.id : active.next.goal.item.id)
+            "
           >
             <Portrait :asset="'pet' in active.next.goal ? active.next.goal.pet : active.next.goal.item" />
             <span
@@ -523,322 +507,125 @@ header,
 .income,
 .supplies button,
 .portraits,
-.next,
-.feature,
-.companions,
-.companions button,
-.raising,
-.roles button,
-.equipment button,
-.stats div,
-.wallet span,
-.aptitudes > div {
+.next {
   display: flex;
   align-items: center;
-}
-.headline {
-  gap: 15px;
-}
-.headline span {
-  font-size: 13px;
-  color: var(--muted);
-}
-h1 {
-  color: white;
-  text-shadow: var(--title);
-  font-size: 23px;
-}
-.page-head {
-  padding: 0 5px;
-}
-.adventure {
-  display: grid;
-  grid-template-columns: 124px minmax(0, 1.92fr) minmax(250px, 1fr);
-  gap: 13px;
-}
-.roles,
-.bag,
-.character {
-  border-radius: 7px;
-  min-width: 0;
-}
-.roles {
-  display: grid;
-  gap: 8px;
-  grid-template-rows: repeat(5, 1fr);
-  padding: 7px;
-  background: var(--paper);
-  box-shadow: var(--inset);
-}
-.roles button {
-  position: relative;
-  gap: 8px;
-  font-size: 16px;
-  font-weight: 700;
-  --portrait: 48px;
-  border: 1px solid var(--border);
-  padding: 5px;
-  border-radius: 9px;
-  background: var(--frost);
-  box-shadow: var(--rim);
-  color: var(--ink);
-}
-.roles .portrait,
-.companions .portrait {
-  box-shadow:
-    0 0 0 1px #467bc0,
-    0 0 0 2px #e7fbff;
-}
-.roles button:first-child .portrait :deep(img) {
-  width: 575%;
-  left: -10%;
-  top: -64%;
-}
-.roles button[aria-pressed="true"],
-.companions button[aria-pressed="true"] {
-  background: var(--selected);
-  color: var(--ink);
-  border: 1px solid var(--select-line);
-  box-shadow:
-    inset 0 0 0 1px var(--select-line),
-    0 1px 1px #3a6bad;
-}
-.roles button[aria-pressed="true"] .portrait {
-  box-shadow:
-    0 0 0 1px var(--line),
-    0 0 0 2px var(--select-line);
-}
-.character,
-.bag {
-  display: flex;
-  flex-direction: column;
-  padding: 13px 15px;
-  background: var(--paper);
-  border: 1px solid var(--line);
-  box-shadow:
-    0 1px #c2eaff,
-    inset 0 0 0 2px #c2eaff77;
-}
-.character {
-  background: linear-gradient(#78b3e9, var(--pet) 10%, var(--pet) 97%, #85b4e4);
-}
-.companions {
-  gap: 7px;
-  justify-content: center;
-}
-.companions button {
-  justify-content: center;
-  gap: 8px;
-  padding: 4px 0;
-  --portrait: 31px;
-  flex: 1;
-  background: var(--frost);
-  border-radius: 8px;
-  box-shadow: var(--rim);
-  color: var(--blue);
-  font-weight: 650;
-  border: 1px solid var(--border);
-}
-.petbook {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 18px;
-  align-items: center;
-  margin: 17px 0 13px;
-  flex: 1;
-}
-.profile,
-.traits {
-  display: grid;
-  gap: 12px;
-  min-width: 0;
-}
-.feature {
-  --portrait: clamp(95px, 8.6vw, 116px);
-  gap: 14px;
-  text-align: left;
-  justify-content: center;
-}
-.feature .portrait {
-  box-shadow:
-    0 0 0 2px #ddf6ff,
-    0 0 0 4px #6ca5eb,
-    0 6px 10px #3169a855;
-}
-.feature > span:last-child {
-  display: grid;
-  gap: 3px;
-  font-size: 14px;
-  color: var(--ink);
-}
-.feature strong {
-  font-size: 20px;
-  white-space: nowrap;
-  color: white;
-  text-shadow: 0 1px var(--border);
-}
-.feature b {
-  color: white;
-}
-.stats {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 1px 14px;
-  padding: 9px 11px;
-  border-radius: 8px;
-  background: var(--pet);
-  border: 1px solid var(--line);
-}
-.stats div,
-.wallet span {
-  justify-content: space-between;
-  gap: 4px;
-  line-height: 1.9;
-  font-size: 14px;
-}
-.stats div:nth-child(-n + 2) {
-  grid-column: 1/-1;
-}
-.stats div span,
-.aptitudes > div > span:first-child {
-  color: var(--label);
-  font-weight: 600;
-}
-.stats b {
-  font-weight: 600;
-  color: var(--ink);
-}
-.profile .btn {
-  background: linear-gradient(#83add4, #5497cc 48%, #4892ca 50%, #5dacdf);
-  justify-self: center;
-  min-width: 125px;
-}
-.traits {
-  gap: 14px;
-}
-.aptitudes {
-  display: grid;
-  gap: 5px;
-}
-.aptitudes > div {
-  gap: 10px;
-  font-size: 14px;
-}
-.gauge {
-  display: grid;
-  place-items: center;
-  flex: 1;
-  background: var(--track);
-  position: relative;
-  height: 22px;
-  border-radius: 6px;
-  border: 1px solid var(--line);
-  box-shadow:
-    0 1px #deefff,
-    inset 0 2px 3px #1c599d73;
-  overflow: hidden;
-}
-.gauge i {
-  position: absolute;
-  left: 0;
-  height: 100%;
-  background: var(--fill);
-  border-radius: inherit;
-  box-shadow: inset 0 1px #40bc8b;
-}
-.gauge b {
-  position: relative;
-  font:
-    700 14px/1.3 "Segoe UI",
-    sans-serif;
-  color: white;
-  text-shadow: 0 1px 1px #3a6bad66;
-}
-.slots {
-  width: min(214px, 100%);
-  justify-self: center;
-  --skill-gap: 6px;
-  --skill-border: 1px;
-}
-.raising {
-  gap: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
-  box-shadow: inset 0 1px #caedff;
-}
-.raising .gauge {
-  height: 20px;
-}
-.raising .btn {
-  min-width: 100px;
 }
 header,
 .foot {
   justify-content: space-between;
   gap: 6px;
 }
-h2 {
-  font-family: inherit;
-  font-size: 17px;
-  color: var(--ink);
-  text-shadow: 0 1px #e0f5ff;
+.headline,
+.actions {
+  gap: 10px;
 }
-.bag {
-  justify-content: space-between;
-  gap: 12px;
+.headline span,
+.wallet {
+  font-size: 13px;
 }
-.bag header {
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--line);
-  box-shadow: 0 1px #d7f3ff;
+h1 {
+  color: white;
+  text-shadow: var(--title);
+  font-size: 21px;
 }
-.equipment {
+.adventure {
   display: grid;
-  gap: 12px 5px;
-  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  scroll-margin: 12px;
 }
-.equipment button {
-  flex-direction: column;
-  gap: 1px;
-  font-size: 14px;
+.barline,
+.wallet,
+.current,
+.companions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
-.equipment .portrait {
-  --portrait: clamp(51px, 4.7vw, 62px);
-  border-radius: 6px;
-  box-shadow:
-    0 0 0 1px #774661,
-    0 0 0 3px #ecf6fd,
-    0 0 0 4px #7395be,
-    0 5px 7px #235e9e50;
-  margin: 5px 0 6px;
-}
-.equipment small {
-  font-size: 12px;
-  color: var(--ink);
+.barline {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  border-bottom: 1px solid #77a4d6;
+  box-shadow: 0 1px #c2eaff;
+  padding-bottom: 10px;
 }
 .wallet {
-  padding: 9px 14px;
-  background: var(--frost);
-  box-shadow: var(--inset);
-  border-radius: 8px;
+  gap: 20px;
+  flex-wrap: wrap;
 }
 .wallet b {
-  color: var(--ink);
+  font-size: 15px;
+  margin-left: 4px;
 }
-.bag > .btn {
+.roles {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(64px, 1fr));
+  gap: 4px;
+}
+.roles button,
+.companions button {
+  min-height: 34px;
+  border-radius: 5px;
+  background: var(--frost);
+  border: 1px solid var(--line);
+  box-shadow: var(--rim);
+  font-weight: 600;
+}
+.roles button[aria-pressed="true"],
+.companions button[aria-pressed="true"] {
+  background: var(--selected);
+  border-color: var(--select-line);
+  box-shadow:
+    inset 0 0 0 1px var(--select-line),
+    0 1px 1px #3a6bad;
+}
+.windows {
+  display: grid;
+  grid-template-columns: minmax(0, 0.82fr) minmax(0, 1fr);
+  gap: 14px;
+}
+.character,
+.bag {
+  min-width: 0;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  gap: 6px;
+}
+.character {
+  grid-template-rows: auto 1fr auto;
+}
+.companions {
+  justify-content: center;
+  gap: 6px;
+}
+.companions button {
+  min-width: 88px;
+}
+.source-window {
   align-self: center;
-  width: 100%;
+}
+.current {
+  justify-content: center;
+  flex-wrap: wrap;
+  font-size: 14px;
+  min-height: 40px;
+}
+.current button:not(.btn) {
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.current button:not(.btn):hover {
+  text-decoration: underline;
+}
+.current b {
+  font-size: 15px;
 }
 @media (hover: hover) {
   .roles button:hover,
-  .companions button:hover,
-  .feature:hover,
-  .equipment button:hover {
-    filter: brightness(1.08);
-  }
-  .equipment button:hover .portrait {
-    outline: 2px solid var(--select-line);
-    outline-offset: 1px;
+  .companions button:hover {
+    filter: brightness(1.06);
   }
 }
 .totals.panel {
@@ -1135,41 +922,6 @@ header {
   }
 }
 @media (max-width: 1140px) {
-  .adventure {
-    grid-template-columns: minmax(0, 1.9fr) minmax(250px, 1fr);
-  }
-  .roles {
-    grid-column: 1/-1;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    grid-template-rows: auto;
-  }
-  .roles button {
-    --portrait: 37px;
-    justify-content: center;
-  }
-  .character,
-  .bag {
-    padding: 12px;
-  }
-  .petbook {
-    gap: 13px;
-  }
-  .feature {
-    --portrait: 82px;
-    gap: 10px;
-  }
-  .stats {
-    grid-template-columns: 1fr;
-    gap: 0;
-  }
-  .stats div,
-  .wallet span {
-    font-size: 13px;
-  }
-  .aptitudes > div {
-    font-size: 13px;
-    gap: 5px;
-  }
   .bars button {
     gap: 6px;
   }
@@ -1185,31 +937,22 @@ header {
     display: none;
   }
 }
-@media (max-width: 885px) {
-  .adventure,
+
+@media (max-width: 940px) {
+  .windows,
   .layout {
     grid-template-columns: minmax(0, 1fr);
   }
-  .stats {
-    grid-template-columns: 1fr 1fr;
+  .barline {
+    justify-content: center;
+    gap: 8px;
   }
-  .equipment {
-    grid-template-columns: repeat(6, 1fr);
-  }
-  .bag > .btn {
-    width: auto;
+  .windows {
+    gap: 16px;
   }
   .bag {
-    gap: 13px;
-  }
-  .wallet {
-    display: flex;
-    justify-content: space-around;
-    gap: 8px;
-    flex-wrap: wrap;
-  }
-  .wallet span {
-    gap: 8px;
+    border-top: 1px solid var(--border);
+    padding-top: 12px;
   }
 }
 @media (max-width: 760px) {
@@ -1242,115 +985,27 @@ header {
   .overview {
     gap: 10px;
   }
+
   .roles {
-    padding: 5px;
-    gap: 5px;
-  }
-  .roles button {
-    --portrait: 33px;
-    flex-direction: column;
-    gap: 3px;
-    font-size: 13px;
-    padding: 5px 0 2px;
-  }
-  .companions button {
-    font-size: 13px;
-    gap: 4px;
-    --portrait: 25px;
-    padding: 6px 0;
-  }
-  .character,
-  .bag {
-    padding: 10px;
-  }
-  .feature {
-    flex-direction: column;
-    gap: 7px;
-    --portrait: 80px;
-  }
-  .feature > span:last-child {
-    display: flex;
-    justify-content: center;
-    flex-wrap: wrap;
-    gap: 2px 7px;
-    font-size: 12px;
-  }
-  .feature > span:last-child > span:last-child {
-    display: none;
-  }
-  .feature strong {
-    font-size: 17px;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     width: 100%;
-    text-align: center;
   }
-  .petbook {
-    gap: 10px;
-    grid-template-columns: minmax(0, 0.93fr) minmax(0, 1.15fr);
-    margin: 13px 0 10px;
-  }
-  .stats {
-    grid-template-columns: 1fr;
-    padding: 6px 8px;
-  }
-  .stats div {
+  .wallet,
+  .current {
     font-size: 12px;
-    line-height: 1.65;
+    gap: 5px 9px;
   }
-  .profile,
-  .traits {
-    gap: 8px;
-  }
-  .aptitudes {
-    gap: 6px;
-  }
-  .aptitudes > div {
-    font-size: 12px;
-    gap: 4px;
-  }
-  .gauge {
-    height: 18px;
-  }
-  .gauge b {
-    font-size: 11px;
-  }
-  .slots {
-    --skill-gap: 4px;
-    --skill-font: 10px;
-  }
-  .profile .btn {
-    padding: 4px 6px;
-    min-width: auto;
-    width: 100%;
-    min-height: 32px;
-    font-size: 12px;
-  }
-  .raising {
-    padding-top: 8px;
+  .wallet b,
+  .current b {
     font-size: 13px;
-  }
-  .raising .btn {
-    min-width: 84px;
-    min-height: 34px;
-  }
-  .equipment .portrait {
-    --portrait: min(82%, 55px);
-  }
-  .equipment button {
-    font-size: 12px;
-  }
-  .equipment small {
-    font-size: 10px;
+    margin-left: 1px;
   }
   .wallet {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 3px 16px;
-    padding: 7px 10px;
+    justify-content: center;
   }
-  .bag header {
-    padding: 0;
-    border: 0;
-    box-shadow: none;
+  .current .btn {
+    font-size: 13px;
+    padding-inline: 9px;
   }
   .supplies {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1462,35 +1117,6 @@ header {
     font-size: 12px;
     padding: 4px 7px;
   }
-  .gauge b {
-    font-size: 10px;
-  }
-  .character,
-  .bag {
-    padding: 9px 7px;
-  }
-  .petbook {
-    gap: 6px;
-  }
-  .aptitudes > div {
-    font-size: 11px;
-  }
-  .feature > span:last-child {
-    font-size: 11px;
-  }
-  .slots {
-    --skill-gap: 3px;
-    --skill-font: 9px;
-  }
-  .stats div {
-    font-size: 11px;
-  }
-  .equipment small {
-    font-size: 10px;
-  }
-  .equipment {
-    gap: 3px;
-  }
   .row {
     padding-inline: 7px;
     gap: 4px;
@@ -1511,12 +1137,6 @@ header {
   }
   .wide .row.head {
     font-size: 11px;
-  }
-  .wallet {
-    gap: 2px 9px;
-  }
-  .wallet span {
-    gap: 2px;
   }
 }
 </style>
