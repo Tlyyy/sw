@@ -4,6 +4,7 @@ import { fetchCopy, identity, publishCopy, type CloudCopy } from "./cloud";
 import { GemSyncConflict } from "./gemSync";
 import { pendingLabel, planAutoSync } from "./autoSync";
 import type { StockAttempt, StockConflict } from "./stockSync";
+import type { DataAttempt, DataConflict } from "./dataSync";
 import type { Revision, Vault } from "./vault";
 
 interface Context {
@@ -19,9 +20,11 @@ export function useAutoSync({ vault, revision, session, cloud, saving, toast }: 
   const active = ref(false);
   const warning = ref("");
   const conflicts = shallowRef<StockConflict[]>([]);
+  const dataConflicts = shallowRef<DataConflict[]>([]);
   const pending = computed(() => pendingLabel(revision.value));
   const status = computed(() => (pending.value ? pending.value + (active.value ? "同步中" : "待同步") : ""));
   let submitted: StockAttempt | undefined;
+  let submittedData: DataAttempt | undefined;
   let paused = false;
   let conflict = false;
   let lastRead = 0;
@@ -33,7 +36,9 @@ export function useAutoSync({ vault, revision, session, cloud, saving, toast }: 
   function reset() {
     clearTimeout(retry);
     conflicts.value = [];
+    dataConflicts.value = [];
     submitted = undefined;
+    submittedData = undefined;
     conflict = false;
     warning.value = "";
     backoff = 5000;
@@ -77,7 +82,10 @@ export function useAutoSync({ vault, revision, session, cloud, saving, toast }: 
       if (stale()) return;
       cloud.value = current;
       const base = identity(current.record);
-      if (!pendingLabel(start) && (!start.remote || (base === start.remote && start.stockBase)))
+      if (
+        !pendingLabel(start) &&
+        (!start.remote || (base === start.remote && start.stockBase && start.dataBase === start.book))
+      )
         return reset();
       const plan = planAutoSync(start, current.book);
       const beforeWrite = async () => {
@@ -88,6 +96,7 @@ export function useAutoSync({ vault, revision, session, cloud, saving, toast }: 
         if (latest.id !== start.id) throw new GemSyncConflict("其他窗口已更新账本，请刷新。");
         if (start.pendingStock?.length && plan.upload)
           submitted = { from: current.book.snapshots, to: plan.upload.snapshots };
+        if (start.pendingData?.length && plan.upload) submittedData = { from: current.book, to: plan.upload };
       };
       const confirmed = plan.upload ? await publishCopy(key, base, plan.upload, beforeWrite) : current;
       if (stale()) return;
@@ -95,9 +104,10 @@ export function useAutoSync({ vault, revision, session, cloud, saving, toast }: 
       // Preserve the warning if unrelated parts of the two books still differ.
       const matches = canonicalStringify(plan.local) === canonicalStringify(confirmed.book);
       const remote = matches || start.remote === base ? identity(confirmed.record) : start.remote;
-      // A verified inventory baseline advances independently of unsent ledger
-      // entries. This also initializes devices upgraded from the gem-only worker.
-      const newBase = canonicalStringify(start.stockBase ?? []) !== canonicalStringify(plan.state.stockBase);
+      // Verified baselines advance even while an unrelated record is in conflict.
+      const newBase =
+        canonicalStringify(start.dataBase) !== canonicalStringify(plan.state.dataBase) ||
+        canonicalStringify(start.stockBase ?? []) !== canonicalStringify(plan.state.stockBase);
       if (plan.label || remote !== start.remote || newBase) {
         ack = db.save(start.id, plan.label || "核对云端版本", plan.local, remote, plan.state);
         const saved = await ack;
@@ -107,6 +117,7 @@ export function useAutoSync({ vault, revision, session, cloud, saving, toast }: 
       }
       reset();
       conflicts.value = plan.conflicts;
+      dataConflicts.value = plan.dataConflicts;
       warning.value = plan.warning;
       conflict = !!plan.warning;
     } catch (err) {
@@ -163,11 +174,13 @@ export function useAutoSync({ vault, revision, session, cloud, saving, toast }: 
     warning,
     status,
     conflicts,
+    dataConflicts,
     reset,
     schedule,
     beforeEdit,
     sync,
     pause,
     submitted: () => submitted,
+    submittedData: () => submittedData,
   };
 }

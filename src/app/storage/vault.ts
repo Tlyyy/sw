@@ -1,12 +1,15 @@
 import { blankBook, validateBook, type Book } from "../model";
 import { hashWorkspaceContent } from "../../sync/crypto";
 import type { StockEdit } from "./stockSync";
+import type { DataEdit } from "./dataSync";
 
 // Local metadata, persisted atomically but never packed into a backup or upload.
 export interface SyncState {
   pendingGems?: string[];
   pendingStock?: StockEdit[];
   stockBase?: Book["snapshots"];
+  pendingData?: DataEdit[];
+  dataBase?: Book;
 }
 
 export interface Revision extends SyncState {
@@ -60,7 +63,8 @@ export async function openVault(name = "wanxiang-books-v3") {
       if (id) throw new Error("找不到该版本");
       return { id: 0, label: "空白账本", at: "", book: blankBook() };
     }
-    return { ...row, book: validateBook(row.book) };
+    const book = validateBook(row.book);
+    return { ...row, book, dataBase: row.dataBase === row.book ? book : row.dataBase };
   }
   async function save(base: number, label: string, value: Book, remote?: string, sync?: SyncState) {
     const book = validateBook(JSON.parse(JSON.stringify(value)));
@@ -68,10 +72,13 @@ export async function openVault(name = "wanxiang-books-v3") {
     const next: Revision = { ...detail, book, remote };
     if (sync?.pendingGems?.length) next.pendingGems = [...sync.pendingGems];
     if (sync?.pendingStock?.length) next.pendingStock = sync.pendingStock;
+    if (sync?.pendingData?.length) next.pendingData = sync.pendingData;
     // Bootstrap and explicit cloud restores already have a verified snapshot.
     // Shared references are stored only once by IndexedDB's structured clone.
     if (sync?.stockBase === value.snapshots || (!sync && remote)) next.stockBase = book.snapshots;
     else if (sync?.stockBase) next.stockBase = sync.stockBase;
+    if (sync?.dataBase === value || (!sync && remote)) next.dataBase = book;
+    else if (sync?.dataBase) next.dataBase = sync.dataBase;
     return new Promise<Revision>((resolve, reject) => {
       const tx = db.transaction(["versions", "index"], "readwrite");
       const store = tx.objectStore("versions");

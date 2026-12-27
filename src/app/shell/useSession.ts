@@ -2,7 +2,7 @@ import { computed, onMounted, onBeforeUnmount, ref, shallowRef } from "vue";
 import { blankBook, shanghai, voidMovement, type Book } from "../model";
 import { openVault, openVerifiedBook, type Revision, type SyncState, type Vault } from "../storage/vault";
 import { fetchCopy, identity, unlock, type CloudCopy } from "../storage/cloud";
-import { pendingGems } from "../storage/gemSync";
+import { pendingData, resolveDataConflict, type DataConflict } from "../storage/dataSync";
 import { pendingStock, reading, resolveReading, sameReading, type StockConflict } from "../storage/stockSync";
 import { pendingLabel } from "../storage/autoSync";
 import { useAutoSync } from "../storage/useAutoSync";
@@ -121,7 +121,9 @@ export function useSession() {
     if (!session.value) return replace(label, copy);
     const verified = cloud.value && current.remote === identity(cloud.value.record);
     return replace(label, copy, current.remote, {
-      pendingGems: pendingGems(current.book, copy, current.pendingGems),
+      pendingGems: current.pendingGems,
+      pendingData: pendingData(current.book, copy, current.pendingData, auto.submittedData()),
+      dataBase: current.dataBase ?? (verified ? cloud.value?.book : undefined),
       pendingStock: pendingStock(
         current.book.snapshots,
         copy.snapshots,
@@ -131,7 +133,7 @@ export function useSession() {
       stockBase: current.stockBase ?? (verified ? cloud.value?.book.snapshots : undefined),
     });
   }
-  async function resolveStock(row: StockConflict, side: "local" | "remote") {
+  async function resolveRow(row: StockConflict | DataConflict, side: "local" | "remote") {
     const key = session.value;
     const current = revision.value;
     if (!key || resolving.value || saving.value || auto.active.value) return;
@@ -139,24 +141,43 @@ export function useSession() {
     try {
       const fresh = await fetchCopy(key);
       if (session.value !== key || revision.value !== current || saving.value || auto.active.value) return;
-      if (!sameReading(reading(fresh.book.snapshots, row.date, row.id), row.remote)) {
-        await auto.sync(fresh);
-        throw new Error("云端盘点已变，请核对最新记录。");
-      }
-      const resolved = resolveReading(current.book.snapshots, current.pendingStock ?? [], row, side);
-      const value = { ...current.book, snapshots: resolved.days };
-      const queued = {
+      const queued: SyncState = {
         pendingGems: current.pendingGems,
-        pendingStock: resolved.pending,
+        pendingStock: current.pendingStock,
         stockBase: current.stockBase,
+        pendingData: current.pendingData,
+        dataBase: current.dataBase,
       };
-      const label = row.id + " · " + row.date + (side === "local" ? " 保留本机库存" : " 采用云端库存");
+      let value: Book;
+      let subject: string;
+      if ("key" in row) {
+        const resolved = resolveDataConflict(current.book, fresh.book, current.pendingData ?? [], row, side);
+        value = resolved.book;
+        queued.pendingData = resolved.pending;
+        // The selected asset now supersedes any gem-only queue from an older release.
+        const changes = new Set(
+          current.book.changes.filter((c) => "asset/" + c.assetId === row.key).map((c) => c.id),
+        );
+        queued.pendingGems = current.pendingGems?.filter((id) => !changes.has(id));
+        subject = row.label;
+      } else {
+        if (!sameReading(reading(fresh.book.snapshots, row.date, row.id), row.remote))
+          throw new Error("云端盘点已变，请核对最新记录。");
+        const resolved = resolveReading(current.book.snapshots, current.pendingStock ?? [], row, side);
+        value = { ...current.book, snapshots: resolved.days };
+        queued.pendingStock = resolved.pending;
+        subject = row.id + " · " + row.date + " 库存";
+      }
+      const label = subject + (side === "local" ? " · 保留本机" : " · 采用云端");
       if (await replace(label, value, current.remote, queued)) {
         auto.reset();
         auto.schedule(0);
       }
     } catch (e) {
-      if (session.value === key) window.alert(readable(e));
+      if (session.value === key) {
+        auto.schedule(0);
+        window.alert(readable(e));
+      }
     } finally {
       resolving.value = false;
     }
@@ -195,7 +216,9 @@ export function useSession() {
     syncing: computed(() => auto.active.value || resolving.value),
     syncWarning: auto.warning,
     stockConflicts: auto.conflicts,
-    resolveStock,
+    dataConflicts: auto.dataConflicts,
+    resolveStock: resolveRow,
+    resolveData: resolveRow,
     pauseSync: auto.pause,
     retrySync() {
       auto.reset();

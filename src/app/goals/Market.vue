@@ -15,6 +15,7 @@ import { updateMarket } from "./transactions";
 const props = defineProps<{ market: GemMarketItem[] }>();
 const emit = defineEmits<{ close: [] }>();
 const { book, commit, today } = useBook();
+let openedPrices = book.value.settings.gemPriceOverrides;
 const items = ref(props.market.map(({ name, price }) => ({ name, price })));
 const baseline = catalog.gemMarketSnapshots.at(-1)!;
 const history = computed(() =>
@@ -97,15 +98,18 @@ function reset(useBaseline: boolean) {
   if (preview.value) URL.revokeObjectURL(preview.value);
   preview.value = "";
   showImage.value = false;
+  if (!useBaseline) openedPrices = book.value.settings.gemPriceOverrides;
   items.value = (useBaseline ? baseline.items : props.market).map(({ name, price }) => ({ name, price }));
 }
 async function save() {
   if (busy.value || !valid.value || progress.value) return;
   busy.value = true;
   try {
-    const ok = await commit("已记录六项行情", (draft) =>
-      updateMarket(draft, items.value, scan.value.length ? "screenshot" : "manual"),
-    );
+    const ok = await commit("已记录六项行情", (draft) => {
+      if (items.value.some(({ name }) => draft.settings.gemPriceOverrides[name] !== openedPrices[name]))
+        throw new Error("宝石行情已更新，请重新打开核对。");
+      updateMarket(draft, items.value, scan.value.length ? "screenshot" : "manual");
+    });
     if (ok) emit("close");
   } finally {
     busy.value = false;

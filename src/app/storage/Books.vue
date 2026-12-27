@@ -17,9 +17,16 @@ import { useBackups, type BackupContext } from "./useBackups";
 import type { CloudCopy } from "./cloud";
 import { reading, sameReading, type StockConflict } from "./stockSync";
 import StockConflictReview from "./StockConflictReview.vue";
+import type { DataConflict } from "./dataSync";
+import DataConflictReview from "./DataConflictReview.vue";
 
 const props = defineProps<
-  BackupContext & { syncing: boolean; syncWarning: string; stockConflicts: StockConflict[] }
+  BackupContext & {
+    syncing: boolean;
+    syncWarning: string;
+    stockConflicts: StockConflict[];
+    dataConflicts: DataConflict[];
+  }
 >();
 const emit = defineEmits<{
   close: [];
@@ -28,6 +35,7 @@ const emit = defineEmits<{
   retry: [];
   pause: [value: boolean];
   resolveStock: [row: StockConflict, side: "local" | "remote"];
+  resolveData: [row: DataConflict, side: "local" | "remote"];
 }>();
 const file = ref<HTMLInputElement>();
 const hash = location.hash;
@@ -73,11 +81,12 @@ onBeforeUnmount(() => {
   window.removeEventListener("online", checkNetwork);
   window.removeEventListener("offline", checkNetwork);
 });
-const pending = computed(() => {
-  const stock = props.revision.pendingStock?.length;
-  const gems = props.revision.pendingGems?.length;
-  return [stock && `库存 ${stock} 条`, gems && `宝石 ${gems} 条`].filter(Boolean).join("、");
-});
+const pending = computed(
+  () =>
+    (props.revision.pendingStock?.length ?? 0) +
+    (props.revision.pendingGems?.length ?? 0) +
+    (props.revision.pendingData?.length ?? 0),
+);
 // An open dialog can outlive either the local or the last fetched cloud version.
 const reviews = computed(() => {
   const remote = props.remote;
@@ -88,6 +97,7 @@ const reviews = computed(() => {
       sameReading(reading(book.value.snapshots, date, id), local),
   );
 });
+const hasReviews = computed(() => reviews.value.length > 0 || props.dataConflicts.length > 0);
 // Keep automatic updates running on the overview, but freeze the reviewed versions.
 watch(
   () => working.value || stage.value.view !== "main",
@@ -119,19 +129,18 @@ const formatTime = new Intl.DateTimeFormat("zh-CN", {
         </section>
 
         <section v-if="local && canSwitch">
-          <h3><Cloud :size="18" />库存和宝石自动同步</h3>
+          <h3><Cloud :size="18" />账本自动同步</h3>
           <p>解锁云端账本后生效，当前本机账本单独保留。</p>
           <div class="actions"><a class="btn" :href="'?cloud=1' + hash">打开云端账本</a></div>
         </section>
         <section v-if="session">
-          <h3><Cloud :size="18" />云端账本</h3>
+          <h3><Cloud :size="18" />云端账本<span class="tag">自动同步</span></h3>
           <template v-if="remote">
             <p>版本 {{ remote.record.revision }} · {{ counts(remote.book) }}</p>
             <p v-if="!online" class="warning">当前离线{{ pending ? "，联网后自动重试" : "" }}</p>
-            <p v-else-if="syncing">正在核对云端库存和宝石…</p>
-            <p v-else-if="syncWarning && !reviews.length" class="warning">{{ syncWarning }}</p>
-            <p v-else-if="!pending">库存和宝石自动同步，其他记录手动同步。</p>
-            <p v-if="pending">待同步 {{ pending }}</p>
+            <p v-else-if="syncing">正在核对云端账本…</p>
+            <p v-else-if="syncWarning && !hasReviews" class="warning">{{ syncWarning }}</p>
+            <p v-if="pending">待同步 {{ pending }} 项</p>
             <StockConflictReview
               v-for="row in reviews"
               :key="row.date + row.id"
@@ -139,9 +148,14 @@ const formatTime = new Intl.DateTimeFormat("zh-CN", {
               :online
               @resolve="emit('resolveStock', row, $event)"
             />
-            <p v-if="conflict && !reviews.length" class="warning">
-              版本不同，请先核对。整本同步会覆盖云端账本。
-            </p>
+            <DataConflictReview
+              v-for="row in dataConflicts"
+              :key="row.key"
+              :row
+              :online
+              @resolve="emit('resolveData', row, $event)"
+            />
+            <p v-if="conflict && !hasReviews" class="warning">版本不同，请先核对。整本同步会覆盖云端账本。</p>
           </template>
           <div class="actions">
             <button v-if="syncWarning || pending" class="btn" :disabled="!online" @click="emit('retry')">

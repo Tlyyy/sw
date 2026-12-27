@@ -193,7 +193,14 @@ describe("库存和宝石后台同步", () => {
   });
   it("恢复前一个窗口已经同步的版本，不提交过期队列", async () => {
     const { read, revision, sync, save, copy } = setup();
-    const fresh = { ...revision.value, remote: "2", id: 2, pendingGems: undefined };
+    const fresh = {
+      ...revision.value,
+      remote: "2",
+      id: 2,
+      pendingGems: undefined,
+      dataBase: revision.value.book,
+      stockBase: revision.value.book.snapshots,
+    };
     read.mockResolvedValue(fresh);
     vi.mocked(fetchCopy).mockResolvedValue(copy(fresh.book, 2));
     await sync();

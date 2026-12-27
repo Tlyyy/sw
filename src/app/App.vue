@@ -30,6 +30,8 @@ const {
   syncStatus,
   stockConflicts,
   resolveStock,
+  dataConflicts,
+  resolveData,
   syncing,
   syncWarning,
   pauseSync,
@@ -103,7 +105,9 @@ provide(contextKey, { book, today, record, inventory, go, focus, voidEntry, comm
       :syncing
       :sync-warning
       :stock-conflicts
+      :data-conflicts
       @resolve-stock="resolveStock"
+      @resolve-data="resolveData"
       @pause="pauseSync"
       @retry="retry"
       @cloud="cloud = $event"

@@ -10,16 +10,17 @@ const props = defineProps<{ page: Planning }>();
 const emit = defineEmits<{ close: []; saved: [level: string] }>();
 const { book, commit } = useBook();
 const busy = ref(false);
-const mode = ref(book.value.forecast);
-const level = ref(book.value.settings.gemPlan.targetLevel);
+const original = book.value;
+const mode = ref(original.forecast);
+const level = ref(original.settings.gemPlan.targetLevel);
 const options = [
   { key: "7", label: "近 7 天" },
   { key: "30", label: "近 30 天" },
   { key: "manual", label: "手动预算" },
 ] as const;
-const settings = book.value.settings.settings;
+const settings = original.settings.settings;
 const form = reactive({
-  weeklyIncomeWan: book.value.settings.gemPlan.weeklyIncomeWan,
+  weeklyIncomeWan: original.settings.gemPlan.weeklyIncomeWan,
   weeklyDedicatedEggs: settings.weeklyDedicatedEggs,
   weeklyRegularEggs: settings.weeklyRegularEggs,
   weeklyInnerShards: settings.weeklyInnerShards,
@@ -33,17 +34,29 @@ const accounts = computed(() =>
     budget: mode.value === "manual" ? form.weeklyIncomeWan : a.rates[mode.value].weekly,
   })),
 );
+function applyEdits<T extends object>(draft: T, opened: T, edits: Partial<T>) {
+  for (const key in edits) {
+    const value = edits[key];
+    if (value === undefined || value === opened[key]) continue;
+    if (draft[key] !== opened[key] && draft[key] !== value)
+      throw new Error("目标或预算已更新，请重新打开核对。");
+    draft[key] = value;
+  }
+}
 async function save() {
   if (busy.value) return;
   busy.value = true;
   try {
     const ok = await commit("已更新目标与预算", (draft) => {
       const { weeklyIncomeWan, ...other } = form;
-      draft.forecast = mode.value;
-      draft.settings.gemPlan = { targetLevel: level.value, weeklyIncomeWan };
-      Object.assign(draft.settings.settings, other);
+      applyEdits(draft, original, { forecast: mode.value });
+      applyEdits(draft.settings.gemPlan, original.settings.gemPlan, {
+        targetLevel: level.value,
+        weeklyIncomeWan,
+      });
+      applyEdits(draft.settings.settings, settings, other);
     });
-    if (ok) emit("saved", level.value);
+    if (ok) emit("saved", book.value.settings.gemPlan.targetLevel);
   } finally {
     busy.value = false;
   }

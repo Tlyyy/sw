@@ -29,14 +29,18 @@ async function edit(page: Page, id: AccountId) {
   };
 }
 
-test("自动同步单号盘点和历史更正，不上传单独记录的本机流水", async ({ page, baseURL }) => {
+test("单独记账立即同步，随后单号盘点与历史更正都保留原流水", async ({ page, baseURL }) => {
   const remote = await openBook(page, baseURL!);
   await page.getByRole("button", { name: "记一笔", exact: true }).click();
   const movement = page.getByRole("dialog", { name: "记一笔" });
   await movement.getByLabel("银子（万）").fill("7");
-  await movement.getByLabel("用途或备注").fill("仅本机支出");
+  await movement.getByLabel("用途或备注").fill("购买材料");
   await movement.getByRole("button", { name: "保存支出" }).click();
   await expect(movement).toBeHidden();
+  await expect
+    .poll(() => remote.book?.entries)
+    .toMatchObject([{ note: "购买材料", legs: [{ kind: "expense", resources: { silverWan: 7 } }] }]);
+  const original = remote.book!.entries;
 
   const first = await edit(page, "FC");
   await first.date.fill(yesterday);
@@ -45,7 +49,7 @@ test("自动同步单号盘点和历史更正，不上传单独记录的本机�
   await first.time.fill("08:15:27");
   await first.amount.fill("102");
   await first.save();
-  await expect.poll(() => remote.record.revision).toBe(2);
+  await expect.poll(() => remote.record.revision).toBe(3);
   expect(remote.book?.snapshots).toMatchObject([
     {
       effectiveDate: yesterday,
@@ -63,14 +67,14 @@ test("自动同步单号盘点和历史更正，不上传单独记录的本机�
   await expect.poll(() => remote.book?.snapshots[0].accounts.FC?.silverWan).toBe(101);
   expect(remote.book?.snapshots[0].accountTimes).toEqual({ FC: iso("08:15:27", yesterday) });
   expect(Object.keys(remote.book!.snapshots[0].accounts)).toEqual(["FC"]);
-  expect(remote.book?.entries).toHaveLength(0);
+  expect(remote.book?.entries).toEqual(original);
 
   await page.reload();
   await unlock(page);
   await page.getByRole("link", { name: "收支明细" }).click();
   await page.getByRole("button", { name: "流水明细", exact: true }).click();
-  await expect(page.getByRole("article")).toContainText("仅本机支出");
-  expect(remote.record.revision).toBe(3);
+  await expect(page.getByRole("article")).toContainText("购买材料");
+  expect(remote.record.revision).toBe(4);
 });
 
 test("离线勾选两个账号盘点，重新解锁后只补传所选账号及各自时间", async ({ page, context, baseURL }) => {
