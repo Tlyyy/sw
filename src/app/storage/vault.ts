@@ -1,14 +1,20 @@
 import { blankBook, validateBook, type Book } from "../model";
 import { hashWorkspaceContent } from "../../sync/crypto";
+import type { StockEdit } from "./stockSync";
 
-export interface Revision {
+// Local metadata, persisted atomically but never packed into a backup or upload.
+export interface SyncState {
+  pendingGems?: string[];
+  pendingStock?: StockEdit[];
+  stockBase?: Book["snapshots"];
+}
+
+export interface Revision extends SyncState {
   id: number;
   label: string;
   at: string;
   book: Book;
   remote?: string;
-  // Stored atomically with the local edit, never exported or sent to the cloud.
-  pendingGems?: string[];
 }
 type Detail = Pick<Revision, "id" | "label" | "at">;
 const conflict = "另一个窗口已保存了新版本。请保留输入，刷新后核对再保存。";
@@ -56,11 +62,16 @@ export async function openVault(name = "wanxiang-books-v3") {
     }
     return { ...row, book: validateBook(row.book) };
   }
-  async function save(base: number, label: string, value: Book, remote?: string, pendingGems?: string[]) {
+  async function save(base: number, label: string, value: Book, remote?: string, sync?: SyncState) {
     const book = validateBook(JSON.parse(JSON.stringify(value)));
     const detail = { id: base + 1, label, at: new Date().toISOString() };
     const next: Revision = { ...detail, book, remote };
-    if (pendingGems?.length) next.pendingGems = [...pendingGems];
+    if (sync?.pendingGems?.length) next.pendingGems = [...sync.pendingGems];
+    if (sync?.pendingStock?.length) next.pendingStock = sync.pendingStock;
+    // Bootstrap and explicit cloud restores already have a verified snapshot.
+    // Shared references are stored only once by IndexedDB's structured clone.
+    if (sync?.stockBase === value.snapshots || (!sync && remote)) next.stockBase = book.snapshots;
+    else if (sync?.stockBase) next.stockBase = sync.stockBase;
     return new Promise<Revision>((resolve, reject) => {
       const tx = db.transaction(["versions", "index"], "readwrite");
       const store = tx.objectStore("versions");

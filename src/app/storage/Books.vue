@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
   ArchiveRestore,
   Cloud,
@@ -15,9 +15,20 @@ import { counts } from "./backup";
 import { canSwitch, local } from "../shell/useSession";
 import { useBackups, type BackupContext } from "./useBackups";
 import type { CloudCopy } from "./cloud";
+import { reading, sameReading, type StockConflict } from "./stockSync";
+import StockConflictReview from "./StockConflictReview.vue";
 
-const props = defineProps<BackupContext & { syncing: boolean; syncWarning: string }>();
-const emit = defineEmits<{ close: []; cloud: [copy: CloudCopy]; lock: []; retry: []; pause: [value: boolean] }>();
+const props = defineProps<
+  BackupContext & { syncing: boolean; syncWarning: string; stockConflicts: StockConflict[] }
+>();
+const emit = defineEmits<{
+  close: [];
+  cloud: [copy: CloudCopy];
+  lock: [];
+  retry: [];
+  pause: [value: boolean];
+  resolveStock: [row: StockConflict, side: "local" | "remote"];
+}>();
 const file = ref<HTMLInputElement>();
 const hash = location.hash;
 const {
@@ -50,8 +61,39 @@ const {
   () => emit("close"),
   (copy) => emit("cloud", copy),
 );
+const online = ref(navigator.onLine);
+function checkNetwork() {
+  online.value = navigator.onLine;
+}
+onMounted(() => {
+  window.addEventListener("online", checkNetwork);
+  window.addEventListener("offline", checkNetwork);
+});
+onBeforeUnmount(() => {
+  window.removeEventListener("online", checkNetwork);
+  window.removeEventListener("offline", checkNetwork);
+});
+const pending = computed(() => {
+  const stock = props.revision.pendingStock?.length;
+  const gems = props.revision.pendingGems?.length;
+  return [stock && `库存 ${stock} 条`, gems && `宝石 ${gems} 条`].filter(Boolean).join("、");
+});
+// An open dialog can outlive either the local or the last fetched cloud version.
+const reviews = computed(() => {
+  const remote = props.remote;
+  if (!remote) return [];
+  return props.stockConflicts.filter(
+    ({ date, id, local, remote: other }) =>
+      sameReading(reading(remote.book.snapshots, date, id), other) &&
+      sameReading(reading(book.value.snapshots, date, id), local),
+  );
+});
 // Keep automatic updates running on the overview, but freeze the reviewed versions.
-watch(() => working.value || stage.value.view !== "main", (busy) => emit("pause", busy), { flush: "sync" });
+watch(
+  () => working.value || stage.value.view !== "main",
+  (busy) => emit("pause", busy),
+  { flush: "sync" },
+);
 onBeforeUnmount(() => emit("pause", false));
 const formatTime = new Intl.DateTimeFormat("zh-CN", {
   timeZone: "Asia/Shanghai",
@@ -77,28 +119,38 @@ const formatTime = new Intl.DateTimeFormat("zh-CN", {
         </section>
 
         <section v-if="local && canSwitch">
-          <h3><Cloud :size="18" />宝石自动同步</h3>
-          <p>解锁云端账本后自动同步宝石。当前本机账本单独保留。</p>
+          <h3><Cloud :size="18" />库存和宝石自动同步</h3>
+          <p>解锁云端账本后生效，当前本机账本单独保留。</p>
           <div class="actions"><a class="btn" :href="'?cloud=1' + hash">打开云端账本</a></div>
         </section>
         <section v-if="session">
           <h3><Cloud :size="18" />云端账本</h3>
           <template v-if="remote">
             <p>版本 {{ remote.record.revision }} · {{ counts(remote.book) }}</p>
-            <p v-if="syncing">正在核对云端宝石…</p>
-            <p v-else-if="syncWarning" class="warning">{{ syncWarning }}</p>
-            <p v-else-if="revision.pendingGems?.length">有 {{ revision.pendingGems.length }} 条宝石记录待同步</p>
-            <p v-else>宝石自动同步，其他记录手动同步。</p>
-            <p v-if="conflict" class="warning">版本不同，请先核对。整本同步会覆盖云端账本。</p>
+            <p v-if="!online" class="warning">当前离线{{ pending ? "，联网后自动重试" : "" }}</p>
+            <p v-else-if="syncing">正在核对云端库存和宝石…</p>
+            <p v-else-if="syncWarning && !reviews.length" class="warning">{{ syncWarning }}</p>
+            <p v-else-if="!pending">库存和宝石自动同步，其他记录手动同步。</p>
+            <p v-if="pending">待同步 {{ pending }}</p>
+            <StockConflictReview
+              v-for="row in reviews"
+              :key="row.date + row.id"
+              :row
+              :online
+              @resolve="emit('resolveStock', row, $event)"
+            />
+            <p v-if="conflict && !reviews.length" class="warning">
+              版本不同，请先核对。整本同步会覆盖云端账本。
+            </p>
           </template>
           <div class="actions">
-            <button v-if="syncWarning || revision.pendingGems?.length" class="btn" @click="emit('retry')">
-              重试宝石同步
+            <button v-if="syncWarning || pending" class="btn" :disabled="!online" @click="emit('retry')">
+              重试同步
             </button>
             <button v-if="remote" class="btn" @click="previewCloud(remote)">预览云端记录</button>
             <button class="btn" @click="refresh">重新读取</button>
             <button v-if="revision.id && remote" class="btn" @click="show({ view: 'sync', target: remote })">
-              {{ conflict ? "保留本机并核对同步" : "整本同步到云端" }}
+              {{ conflict ? "核对整本同步" : "整本同步到云端" }}
             </button>
           </div>
         </section>

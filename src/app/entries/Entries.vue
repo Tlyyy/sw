@@ -1,11 +1,19 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
-import { accountIds, type AccountId } from "../../domain/types";
+import { computed, ref, shallowRef, watch } from "vue";
+import { accountIds, type AccountId, type InventoryDay } from "../../domain/types";
 import { accountTime, updateInventory } from "../../domain/inventory";
 import { useBook } from "../context";
 import { clock, fmt } from "../ledger/display";
 import { latest } from "../ledger/engine";
-import { types, stockDraft, entryTime, movementDraft, movements, validateAmounts } from "./draft";
+import {
+  types,
+  stockDraft,
+  stockSourceChanged,
+  entryTime,
+  movementDraft,
+  movements,
+  validateAmounts,
+} from "./draft";
 import StockGrid from "./StockGrid.vue";
 import ResourceInputs from "./ResourceInputs.vue";
 import MovementFields from "./MovementFields.vue";
@@ -21,7 +29,10 @@ const time = ref("");
 const notice = ref("");
 const dirty = ref(false);
 const busy = ref(false);
-const prior = computed(() => (stock ? latest(book.value, date.value, single) : undefined));
+// Revisions are immutable. Keep the form and its time controls on the same
+// revision even if a newer cloud copy arrives while the user is typing.
+const opened = shallowRef<InventoryDay[]>([]);
+const prior = computed(() => latest({ snapshots: opened.value }, date.value, single));
 const exists = computed(() => prior.value?.effectiveDate === date.value);
 const originalTime = computed(() => {
   const day = prior.value;
@@ -44,7 +55,8 @@ watch(
   date,
   () => {
     if (stock) {
-      sheet.value = stockDraft(book.value.snapshots, date.value, single);
+      opened.value = book.value.snapshots;
+      sheet.value = stockDraft(opened.value, date.value, single);
       dirty.value = false;
       time.value = originalTime.value;
     }
@@ -85,6 +97,7 @@ const hint = computed(() => {
 async function saveStock() {
   const { balances, selected, times, separate } = sheet.value;
   const effectiveDate = date.value;
+  const baseline = opened.value;
   const day = exists.value ? prior.value : undefined;
   // A common blank time means one save instant. Individual corrections retain
   // the original milliseconds, even when the time input only displays seconds.
@@ -113,6 +126,12 @@ async function saveStock() {
     return false;
   const verb = exists.value ? "更新" : "记录";
   return commit(verb + " " + stockLabel.value + " · " + effectiveDate, (b) => {
+    for (const { id } of updates) {
+      if (stockSourceChanged(baseline, b.snapshots, effectiveDate, id)) {
+        notice.value = id + " 的库存已更新。输入仍保留，请记下修改后重新打开核对。";
+        throw new Error(notice.value);
+      }
+    }
     b.snapshots = updateInventory(b.snapshots, effectiveDate, updates);
   });
 }

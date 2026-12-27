@@ -1,9 +1,11 @@
 import { computed, onMounted, onBeforeUnmount, ref, shallowRef } from "vue";
 import { blankBook, shanghai, voidMovement, type Book } from "../model";
-import { openVault, openVerifiedBook, type Revision, type Vault } from "../storage/vault";
-import { identity, unlock, type CloudCopy } from "../storage/cloud";
+import { openVault, openVerifiedBook, type Revision, type SyncState, type Vault } from "../storage/vault";
+import { fetchCopy, identity, unlock, type CloudCopy } from "../storage/cloud";
 import { pendingGems } from "../storage/gemSync";
-import { useGemSync } from "../storage/useGemSync";
+import { pendingStock, reading, resolveReading, sameReading, type StockConflict } from "../storage/stockSync";
+import { pendingLabel } from "../storage/autoSync";
+import { useAutoSync } from "../storage/useAutoSync";
 
 // The sandbox stays separate. A deliberate switch opens the locked cloud
 // workspace in its own vault. Tests never opt in through a URL.
@@ -25,17 +27,18 @@ export function useSession() {
   const cloud = shallowRef<CloudCopy>();
   const session = shallowRef<CryptoKey>();
   const saving = ref(false);
+  const resolving = ref(false);
   const loading = ref(local);
   const error = ref("");
   const notice = ref("");
   const day = ref(gameDate());
   const today = computed(() => day.value);
-  const gems = useGemSync({ vault, revision, cloud, session, saving, toast });
+  const auto = useAutoSync({ vault, revision, cloud, session, saving, toast });
   const warning = computed(
     () =>
       error.value ||
-      gems.warning.value ||
-      (!gems.active.value && cloud.value && identity(cloud.value.record) !== revision.value.remote
+      auto.warning.value ||
+      (!auto.active.value && cloud.value && identity(cloud.value.record) !== revision.value.remote
         ? "本机和云端版本不同，点击核对账本。"
         : ""),
   );
@@ -67,7 +70,7 @@ export function useSession() {
       cloud.value = auth?.copy;
       session.value = auth?.key;
       vault.value = db;
-      if (auth) void gems.sync(auth.copy);
+      if (auth) void auto.sync(auth.copy);
     } catch (e) {
       db?.close();
       error.value = readable(e);
@@ -76,7 +79,7 @@ export function useSession() {
     }
   }
   function lock() {
-    gems.reset();
+    auto.reset();
     clearTimeout(timer);
     session.value = undefined;
     cloud.value = undefined;
@@ -85,15 +88,16 @@ export function useSession() {
     revision.value = emptyRevision();
     error.value = notice.value = "";
   }
-  async function replace(label: string, value: Book, remote?: string, queued?: string[]) {
+  async function replace(label: string, value: Book, remote?: string, queued?: SyncState) {
     if (!vault.value || saving.value) return false;
     saving.value = true;
     error.value = "";
     try {
       revision.value = await vault.value.save(revision.value.id, label, value, remote, queued);
-      if (!queued) gems.reset();
-      if (queued?.length) gems.schedule();
-      toast(queued?.length ? "已保存到本机，宝石待同步" : label + "，已保存");
+      const pending = pendingLabel(queued);
+      if (!queued) auto.reset();
+      if (pending) auto.schedule();
+      toast(pending ? "已保存到本机，" + pending + "待同步" : label + "，已保存");
       return true;
     } catch (e) {
       error.value = readable(e);
@@ -104,7 +108,7 @@ export function useSession() {
     }
   }
   async function commit(label: string, mutate: (draft: Book) => void) {
-    await gems.beforeEdit();
+    await auto.beforeEdit();
     if (saving.value) return false;
     const copy = structuredClone(book.value);
     try {
@@ -113,10 +117,49 @@ export function useSession() {
       window.alert(readable(e));
       return false;
     }
-    const queued = session.value
-      ? pendingGems(book.value, copy, revision.value.pendingGems)
-      : undefined;
-    return replace(label, copy, revision.value.remote, queued);
+    const current = revision.value;
+    if (!session.value) return replace(label, copy);
+    const verified = cloud.value && current.remote === identity(cloud.value.record);
+    return replace(label, copy, current.remote, {
+      pendingGems: pendingGems(current.book, copy, current.pendingGems),
+      pendingStock: pendingStock(
+        current.book.snapshots,
+        copy.snapshots,
+        current.pendingStock,
+        auto.submitted(),
+      ),
+      stockBase: current.stockBase ?? (verified ? cloud.value?.book.snapshots : undefined),
+    });
+  }
+  async function resolveStock(row: StockConflict, side: "local" | "remote") {
+    const key = session.value;
+    const current = revision.value;
+    if (!key || resolving.value || saving.value || auto.active.value) return;
+    resolving.value = true;
+    try {
+      const fresh = await fetchCopy(key);
+      if (session.value !== key || revision.value !== current || saving.value || auto.active.value) return;
+      if (!sameReading(reading(fresh.book.snapshots, row.date, row.id), row.remote)) {
+        await auto.sync(fresh);
+        throw new Error("云端盘点已变，请核对最新记录。");
+      }
+      const resolved = resolveReading(current.book.snapshots, current.pendingStock ?? [], row, side);
+      const value = { ...current.book, snapshots: resolved.days };
+      const queued = {
+        pendingGems: current.pendingGems,
+        pendingStock: resolved.pending,
+        stockBase: current.stockBase,
+      };
+      const label = row.id + " · " + row.date + (side === "local" ? " 保留本机库存" : " 采用云端库存");
+      if (await replace(label, value, current.remote, queued)) {
+        auto.reset();
+        auto.schedule(0);
+      }
+    } catch (e) {
+      if (session.value === key) window.alert(readable(e));
+    } finally {
+      resolving.value = false;
+    }
   }
   async function voidEntry(id: string) {
     const e = book.value.entries.find((row) => row.id === id);
@@ -148,13 +191,15 @@ export function useSession() {
     error,
     warning,
     saving,
-    gemStatus: gems.status,
-    syncing: gems.active,
-    syncWarning: gems.warning,
-    pauseSync: gems.pause,
+    syncStatus: auto.status,
+    syncing: computed(() => auto.active.value || resolving.value),
+    syncWarning: auto.warning,
+    stockConflicts: auto.conflicts,
+    resolveStock,
+    pauseSync: auto.pause,
     retrySync() {
-      gems.reset();
-      gems.schedule(0);
+      auto.reset();
+      auto.schedule(0);
     },
     loading,
     notice,

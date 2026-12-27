@@ -48,6 +48,24 @@ export function stockDraft(snapshots: InventoryDay[], date: string, account?: Ac
   return { balances, times, selected, separate: !account && !!day?.accountTimes };
 }
 
+// A new count inherits that account's latest balance. Compare the exact source,
+// including its cut-off, without using another account's daily maximum time.
+export function stockSourceChanged(
+  opened: InventoryDay[],
+  current: InventoryDay[],
+  date: string,
+  id: AccountId,
+) {
+  const before = latest({ snapshots: opened }, date, id);
+  const after = latest({ snapshots: current }, date, id);
+  if (!before || !after) return before !== after;
+  return (
+    before.effectiveDate !== after.effectiveDate ||
+    accountTime(before, id) !== accountTime(after, id) ||
+    fields.some(([key]) => before.accounts[id]![key] !== after.accounts[id]![key])
+  );
+}
+
 export function validateAmounts(balance: InventoryBalance, stock = false) {
   for (const [key] of fields) {
     const n = balance[key];

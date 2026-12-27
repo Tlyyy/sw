@@ -1,10 +1,44 @@
 import { describe, expect, it } from "vitest";
-import { entryTime, inventoryDraft, movementDraft, movements, stockDraft } from "./draft";
+import { entryTime, inventoryDraft, movementDraft, movements, stockDraft, stockSourceChanged } from "./draft";
 import { updateInventory } from "../../domain/inventory";
 import { parseEntries } from "../../persistence/state";
 const date = "2025-01-01",
   at = date + "T05:30:00.189Z";
 describe("盘点与流水", () => {
+  it("盘点表单只跟踪所选账号的余额和独立截止时间，其他号和无关日期更新不影响保存", () => {
+    const accounts = inventoryDraft();
+    const prior = [{ effectiveDate: date, recordedAt: at, accounts }];
+    const other = updateInventory(prior, date, [
+      { id: "LG2", at: date + "T06:30:00Z", balance: { ...accounts.LG2, silverWan: 20 } },
+    ]);
+    const more = updateInventory(other, "2025-01-02", [
+      { id: "FC", at: "2025-01-02T03:00:00Z", balance: { ...accounts.FC, regularEggs: 4 } },
+    ]);
+    expect(stockSourceChanged(prior, more, date, "FC")).toBe(false);
+    expect(stockSourceChanged(prior, more, date, "LG2")).toBe(true);
+    const timeOnly = updateInventory(more, date, [
+      { id: "FC", at: date + "T05:30:00.190Z", balance: accounts.FC },
+    ]);
+    expect(stockSourceChanged(more, timeOnly, date, "FC")).toBe(true);
+    expect(stockSourceChanged(more, timeOnly, "2025-01-02", "FC")).toBe(false);
+  });
+
+  it("沿用库存的来源被更正、删除或出现新记录时需要核对，未盘点账号互不影响", () => {
+    const day = "2025-01-04";
+    const balance = inventoryDraft().FC;
+    const prior = updateInventory([], date, [{ id: "FC", at, balance }]);
+    const changed = updateInventory(prior, date, [
+      { id: "FC", at, balance: { ...balance, innerShardCount: null } },
+    ]);
+    const newer = updateInventory(prior, "2025-01-03", [{ id: "FC", at: "2025-01-03T00:00:00Z", balance }]);
+    expect(stockSourceChanged(prior, changed, day, "FC")).toBe(true);
+    expect(stockSourceChanged(prior, changed, date, "FC")).toBe(true);
+    expect(stockSourceChanged(prior, newer, day, "FC")).toBe(true);
+    expect(stockSourceChanged(prior, [], day, "FC")).toBe(true);
+    expect(stockSourceChanged([], prior, date, "FC")).toBe(true);
+    expect(stockSourceChanged([], prior, date, "MYT")).toBe(false);
+  });
+
   it("新日期分别沿用各号最近实盘余额，改已有日期只选实盘账号，补录不带入未来数据", () => {
     const later = "2025-01-02";
     const empty = inventoryDraft();

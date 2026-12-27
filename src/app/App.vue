@@ -27,7 +27,9 @@ const {
   error,
   warning,
   saving,
-  gemStatus,
+  syncStatus,
+  stockConflicts,
+  resolveStock,
   syncing,
   syncWarning,
   pauseSync,
@@ -84,7 +86,7 @@ provide(contextKey, { book, today, record, inventory, go, focus, voidEntry, comm
 <template>
   <Gate v-if="!vault" :loading :error @open="open" />
   <template v-else>
-    <Masthead :page :saving :gem-status :syncing @manage="manage" @search="search" @lock="logout" />
+    <Masthead :page :saving :sync-status :syncing @manage="manage" @search="search" @lock="logout" />
     <main class="frame">
       <button v-if="warning" class="warning" role="alert" @click="manage">{{ warning }}</button>
       <KeepAlive include="Home"><component :is="views[page]" @manage="manage" /></KeepAlive>
@@ -100,6 +102,8 @@ provide(contextKey, { book, today, record, inventory, go, focus, voidEntry, comm
       :replace
       :syncing
       :sync-warning
+      :stock-conflicts
+      @resolve-stock="resolveStock"
       @pause="pauseSync"
       @retry="retry"
       @cloud="cloud = $event"
