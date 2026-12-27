@@ -43,6 +43,9 @@ const period = computed(() => {
 watch(materials, () => {
   sortKey.value = undefined;
 });
+watch(selected, () => {
+  petIndex.value = 0;
+});
 function sort(key: Field) {
   if (sortKey.value !== key) {
     sortKey.value = key;
@@ -104,7 +107,12 @@ function styleFor(key: Field, n: number | null) {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="row in rows" :key="row.id" @click="details(row.i)">
+          <tr
+            v-for="row in rows"
+            :key="row.id"
+            :class="{ selected: selected === row.i }"
+            @click="details(row.i)"
+          >
             <th scope="row">
               <button
                 class="id"
@@ -278,6 +286,12 @@ tbody tr {
 }
 tbody tr:hover {
   background: var(--hover);
+}
+tbody tr.selected {
+  background: color-mix(in srgb, var(--soft) 48%, transparent);
+}
+.selected .id {
+  color: var(--accent);
 }
 tbody th {
   background: transparent;

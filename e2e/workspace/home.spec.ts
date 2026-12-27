@@ -89,7 +89,7 @@ test("表格切换账号后，记账、养成和装备都指向当前角色", as
   await expect(page.getByRole("dialog", { name: /LG2 · .* · 武器/ })).toBeVisible();
 });
 
-test("从资源合计查看各号物品，按数量排序后仍能进入正确档案", async ({ page }) => {
+test("从单号库存查看各号物品，按数量排序后仍能进入正确档案", async ({ page }) => {
   await page.goto("/#/");
   await expect(page.getByRole("button", { name: /导入.*账本/ })).toHaveCount(1);
   await expect(page.locator(".sheet .note")).toHaveCount(0);
@@ -99,17 +99,88 @@ test("从资源合计查看各号物品，按数量排序后仍能进入正确�
   await sheet.getByLabel("PT 普通蛋", { exact: true }).fill("51");
   await sheet.getByLabel("FC 专用蛋", { exact: true }).fill("8");
   await sheet.getByRole("button", { name: "保存五号库存" }).click();
-  const total = page.getByLabel("五号库存合计");
-  await total.getByRole("button", { name: /普通蛋.*51/ }).click();
+  const stock = page.getByRole("region", { name: "单号库存" });
+  await expect(stock.getByRole("button", { name: /专用蛋.*8/ })).toBeVisible();
+  await stock.getByRole("button", { name: "查看 PT 库存" }).click();
+  await expect(stock.getByRole("button", { name: /专用蛋.*0/ })).toBeVisible();
+  await stock.getByRole("button", { name: /普通蛋.*51/ }).click();
   const table = page.getByRole("table", { name: "五号库存与区间收支" });
   await table.getByRole("button", { name: "普通蛋", exact: true }).click();
   await expect(table.locator("tbody tr").first()).toContainText("PT");
   await table.getByRole("button", { name: "PT 详情" }).click();
   await expect(page.getByRole("button", { name: "切换到 PT" })).toHaveAttribute("aria-pressed", "true");
-  await total.getByRole("button", { name: /银子余额/ }).click();
+  await stock.getByRole("button", { name: /银子余额/ }).click();
   await expect(table.getByRole("columnheader", { name: "所得" })).toBeVisible();
   await page.reload();
-  await expect(total.getByRole("button", { name: /普通蛋.*51/ })).toBeVisible();
+  await stock.getByRole("button", { name: "查看 PT 库存" }).click();
+  await expect(stock.getByRole("button", { name: /普通蛋.*51/ })).toBeVisible();
+});
+
+test("单号库存按各自盘点时刻回看，区分零和缺项，记账与刷新都选对账号", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-12-22T04:00:00Z"));
+  await page.goto("/#/");
+  const previous = "2026-12-21T00:15:10.000Z";
+  const pt = "2026-12-22T02:05:09.000Z";
+  const myt = "2026-12-22T03:18:26.000Z";
+  await seedBook(page, {
+    ui: { recentAccount: "FC" },
+    snapshots: [
+      {
+        effectiveDate: "2026-12-21",
+        recordedAt: previous,
+        accountTimes: { PT: previous },
+        accounts: { PT: { silverWan: 270, regularEggs: 51, dedicatedEggs: 6, innerShardCount: 1 } },
+      },
+      {
+        effectiveDate: "2026-12-22",
+        recordedAt: myt,
+        accountTimes: { PT: pt, MYT: myt },
+        accounts: {
+          PT: { silverWan: 199, regularEggs: 0, dedicatedEggs: 21, innerShardCount: null },
+          MYT: { silverWan: 76, regularEggs: 9, dedicatedEggs: 3, innerShardCount: 8 },
+        },
+      },
+    ],
+  });
+  const stock = page.getByRole("region", { name: "单号库存" });
+  const picker = stock.getByRole("group", { name: "选择库存账号" });
+  const account = (id: string) => picker.getByRole("button", { name: "查看 " + id + " 库存" });
+  const amounts = stock.getByRole("button", { name: /银子余额|普通蛋|专用蛋|内丹碎片/ }).locator("b");
+  const time = stock.locator("time[datetime]");
+  await expect(picker.getByRole("button")).toHaveCount(5);
+  // FC has no observation. The newest observation belongs to MYT, even though PT is listed first.
+  await expect(account("MYT")).toHaveAttribute("aria-pressed", "true");
+  await expect(time).toHaveAttribute("datetime", myt);
+  await expect(amounts).toHaveText(["76", "9", "3", "8"]);
+  await account("PT").click();
+  await expect(account("MYT")).toHaveAttribute("aria-pressed", "false");
+  await expect(account("PT")).toHaveAttribute("aria-pressed", "true");
+  await expect(time).toHaveAttribute("datetime", pt);
+  await expect(amounts).toHaveText(["199", "0", "21", "—"]);
+
+  await page.getByLabel("查看盘点日期").selectOption("2026-12-21");
+  await expect(account("PT")).toHaveAttribute("aria-pressed", "true");
+  await expect(time).toHaveAttribute("datetime", previous);
+  await expect(amounts).toHaveText(["270", "51", "6", "1"]);
+  await account("MYT").click();
+  await expect(amounts).toHaveText(["—", "—", "—", "—"]);
+  await expect(time).toHaveCount(0);
+  await page.getByRole("button", { name: "回到最近" }).click();
+  await expect(time).toHaveAttribute("datetime", myt);
+  await expect(amounts).toHaveText(["76", "9", "3", "8"]);
+
+  await account("PT").click();
+  await page.getByRole("button", { name: "记一笔", exact: true }).click();
+  const movement = page.getByRole("dialog", { name: "记一笔" });
+  await expect(movement.getByLabel("所属账号")).toHaveValue("PT");
+  await movement.getByLabel("银子（万）").fill("1");
+  await movement.getByRole("button", { name: "保存支出" }).click();
+  await expect(movement).toBeHidden();
+  await account("MYT").click();
+  await page.reload();
+  await expect(account("PT")).toHaveAttribute("aria-pressed", "true");
+  await expect(time).toHaveAttribute("datetime", pt);
+  await expect(amounts).toHaveText(["199", "0", "21", "—"]);
 });
 
 test("异常输入显示在对话框内，确认后可创建流水", async ({ page }) => {

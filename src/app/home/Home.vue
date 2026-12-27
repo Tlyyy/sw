@@ -14,7 +14,6 @@ import Resources from "./Resources.vue";
 
 defineEmits<{ manage: [] }>();
 const { book, today, record, inventory, go } = useBook();
-const selected = ref<number>(accountIds.indexOf(book.value.ui.recentAccount));
 const materials = ref(false);
 const showArchive = ref(false);
 const ledger = computed(() => reconcile(book.value));
@@ -31,6 +30,24 @@ const point = computed(() => dates.value[index.value]);
 const current = computed(() => point.value?.effectiveDate ?? today.value);
 const hasToday = computed(() => dates.value[0]?.effectiveDate === today.value);
 const summary = computed(() => balances(ledger.value, point.value));
+// Keep the same account when browsing older dates, including dates before
+// its first count. Only choose a fallback before an account has been picked.
+const picked = ref<number>();
+const selected = computed({
+  get() {
+    if (picked.value !== undefined) return picked.value;
+    const preferred = accountIds.indexOf(book.value.ui.recentAccount);
+    const rows = index.value ? balances(ledger.value, dates.value[0]).rows : summary.value.rows;
+    if (rows[preferred].recordedAt) return preferred;
+    const latest = rows.reduce((a, b) =>
+      b.recordedAt && (!a.recordedAt || Date.parse(b.recordedAt) > Date.parse(a.recordedAt)) ? b : a,
+    );
+    return latest.recordedAt ? latest.i : preferred;
+  },
+  set(value: number) {
+    picked.value = value;
+  },
+});
 const dateLabel = new Intl.DateTimeFormat("zh-CN", {
   year: "numeric",
   month: "long",
@@ -85,8 +102,9 @@ watch(
     </div>
 
     <Resources
+      v-model:selected="selected"
       :materials
-      :sum="summary.sum"
+      :rows="summary.rows"
       @show="
         materials = $event;
         showArchive = false;
