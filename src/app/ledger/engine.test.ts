@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { accountIds, type AccountId, type InventorySnapshot } from "../../domain/types";
+import { accountIds, type AccountId, type InventoryDay, type InventorySnapshot } from "../../domain/types";
 import type { AccountingEntry } from "../../domain/accounting";
 import {
   available,
+  balanceOf,
   dateRange,
+  intervalTotals,
   latest,
   reconcile,
   report,
@@ -23,6 +25,14 @@ function point(day: string, silver: number, pt = 0): InventorySnapshot {
     effectiveDate: day,
     recordedAt: at(day),
     accounts: { FC: balance(silver), PT: balance(pt), LG1: balance(0), LG2: balance(0), MYT: balance(0) },
+  };
+}
+function single(day: string, account: AccountId, silver: number): InventoryDay {
+  return {
+    effectiveDate: day,
+    recordedAt: at(day),
+    accounts: { [account]: balance(silver) },
+    accountTimes: { [account]: at(day) },
   };
 }
 function movement(
@@ -214,5 +224,84 @@ describe("万象册收支核算", () => {
     expect(dateRange("2024-02-10", "month")).toEqual({ from: "2024-02-01", to: "2024-02-29" });
     expect(dateRange("2027-01-03", "week")).toEqual({ from: "2026-12-28", to: "2027-01-03" });
     expect(shiftDay("2026-12-31", 1)).toBe("2027-01-01");
+  });
+});
+
+describe("独立账号盘点", () => {
+  it("does not infer a zero, opening balance, or cut-off from another account", () => {
+    const fc = single(sunday, "FC", 30);
+    const pt = single(monday, "PT", 0);
+    const book = {
+      snapshots: [pt, fc],
+      entries: [
+        movement("a", monday, 6),
+        movement("b", monday, 4, "expense", "PT"),
+        movement("c", monday, 1, "expense", "LG1"),
+      ],
+    };
+    const ledger = reconcile(book);
+    expect(ledger.rows.map(({ status }) => status)).toEqual(["pending", "opening", "pending"]);
+    expect(ledger.intervals).toHaveLength(0);
+    expect(latest(book, monday)).toBe(pt);
+    expect(latest(book, monday, "FC")).toBe(fc);
+    expect(latest(book, monday, "LG1")).toBeUndefined();
+    expect(balanceOf(fc).silverWan).toBe(30);
+    expect(available(book, monday, "FC")?.silverWan).toBe(24);
+    expect(available(book, monday, "PT")?.silverWan).toBe(0);
+    expect(available(book, monday, "LG1")).toBeUndefined();
+    expect(report(ledger, monday, monday, "FC")).toMatchObject({ days: 0, pending: 6, income: null });
+  });
+
+  it("settles each side of a transfer against its own same-day cut-off", () => {
+    const start = point(sunday, 100, 50);
+    const end: InventoryDay = {
+      effectiveDate: monday,
+      recordedAt: at(monday, "19:00:00"),
+      accounts: { FC: balance(100), PT: balance(60) },
+      accountTimes: { FC: at(monday, "17:59:59.999"), PT: at(monday, "19:00:00") },
+    };
+    const entries = [
+      { ...movement("out", monday, 10, "transfer-out"), groupId: "transfer" },
+      { ...movement("in", monday, 10, "transfer-in", "PT"), groupId: "transfer" },
+    ];
+    const book = { snapshots: [start, end], entries };
+    const ledger = reconcile(book);
+    expect(ledger.intervals).toHaveLength(1);
+    expect(ledger.intervals[0].accounts).toEqual(["FC", "PT"]);
+    expect(report(ledger, monday, monday)).toMatchObject({ net: 10, transfer: 10, income: 0, days: 1 });
+    expect(report(ledger, monday, monday, "FC")).toMatchObject({ pendingCount: 1, transfer: 0 });
+    expect(report(ledger, monday, monday, "PT")).toMatchObject({ pendingCount: 0, transfer: 10 });
+    expect(available(book, monday, "FC")?.silverWan).toBe(90);
+    expect(available(book, monday, "PT")?.silverWan).toBe(60);
+    const next = single(tuesday, "FC", 90);
+    const updated = reconcile({ snapshots: [start, end, next], entries });
+    expect(updated.rows.find((row) => row.entry.id === "out")).toMatchObject({
+      settledFrom: monday,
+      settledOn: tuesday,
+    });
+    expect(report(updated, monday, tuesday)).toMatchObject({ net: 0, transfer: 0, income: 0, days: 2 });
+  });
+
+  it("joins matching windows only, counts overlapping days once and excludes gaps per account", () => {
+    const snapshots = [point(sunday, 100, 20), single(monday, "FC", 103), point(tuesday, 107, 70)];
+    const ledger = reconcile({
+      snapshots,
+      entries: [movement("a", tuesday, 2), movement("b", tuesday, 1, "expense", "PT")],
+    });
+    expect(ledger.intervals).toHaveLength(3);
+    expect(ledger.rows.map(({ settledFrom, settledOn }) => [settledFrom, settledOn])).toEqual([
+      [monday, tuesday],
+      [sunday, tuesday],
+    ]);
+    expect(report(ledger, tuesday, tuesday)).toMatchObject({ days: 1, income: 6, net: 4, applied: 2 });
+    expect(report(ledger, tuesday, tuesday, "FC").crossing).toHaveLength(0);
+    const pt = report(ledger, tuesday, tuesday, "PT");
+    expect(pt).toMatchObject({ days: 0, income: null, net: null, applied: 0, expense: 1 });
+    expect(pt.crossing).toHaveLength(1);
+    expect(intervalTotals(pt.crossing, undefined, "silverWan", 0)).toMatchObject({ days: 2, income: 51 });
+    expect(intervalTotals(pt.crossing, "FC", "silverWan", 0)).toMatchObject({ days: 0, income: null });
+    expect(report(ledger, monday, tuesday)).toMatchObject({ days: 2, income: 60, net: 57, applied: 3 });
+    expect(report(ledger, monday, tuesday, "FC")).toMatchObject({ days: 2, income: 9 });
+    expect(report(ledger, monday, tuesday, "PT")).toMatchObject({ days: 2, income: 51 });
   });
 });

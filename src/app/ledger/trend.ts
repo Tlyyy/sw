@@ -1,4 +1,4 @@
-import type { AccountId } from "../../domain/types";
+import { accountIds, type AccountId } from "../../domain/types";
 import { report, shiftDay, type Ledger, type Metric } from "./engine";
 
 export function dailyTrend(
@@ -9,14 +9,24 @@ export function dailyTrend(
   metric: Metric,
   price: number,
 ) {
-  const observed = new Set(ledger.snapshots.map((s) => s.effectiveDate));
+  const observed = new Map(
+    ledger.snapshots
+      .filter((s) => !account || s.accounts[account])
+      .map((s) => [s.effectiveDate, account ? [account] : accountIds.filter((id) => s.accounts[id])]),
+  );
+  const first = observed.keys().next().value;
   return Array.from({ length: span }, (_, i) => {
     const date = shiftDay(end, i - span + 1);
-    const { income, expense, crossing } = report(ledger, date, date, account, metric, price);
+    const { income, expense, crossing, included } = report(ledger, date, date, account, metric, price);
+    const readings = observed.get(date) ?? [];
+    const contributors = income === null ? readings : included.flatMap((pair) => pair.accounts);
+    const scope = !account && contributors.length < accountIds.length ? contributors.join("、") : "";
     return {
       date,
       weekday: "日一二三四五六"[new Date(date).getUTCDay()],
-      observed: observed.has(date),
+      observed: readings.length > 0,
+      opening: date === first,
+      scope,
       gap: crossing.length > 0,
       income,
       expense: income === null && !expense ? null : expense,

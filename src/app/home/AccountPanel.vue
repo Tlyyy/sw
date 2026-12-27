@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { ArrowDown, ArrowUp, ChevronRight } from "lucide-vue-next";
-import type { InventorySnapshot } from "../../domain/types";
+import { accountIds, type InventoryDay } from "../../domain/types";
 import { useBook } from "../context";
 import type { Planning } from "../goals/engine";
-import { fmt, shortDay, tone } from "../ledger/display";
+import { clock, fmt, shortDay, tone } from "../ledger/display";
 import { balances, fields, orderedRows, type Field } from "./balances";
 import Account from "../ui/Account.vue";
 import AccountArchive from "./AccountArchive.vue";
@@ -12,15 +12,14 @@ import AccountArchive from "./AccountArchive.vue";
 const props = defineProps<{
   summary: ReturnType<typeof balances>;
   planning: Planning;
-  point?: InventorySnapshot;
-  previous?: InventorySnapshot;
+  point?: InventoryDay;
   pending: number;
   historical: boolean;
 }>();
 defineEmits<{ latest: [] }>();
 const selected = defineModel<number>("selected", { required: true });
 const materials = defineModel<boolean>("materials", { required: true });
-const { go, record } = useBook();
+const { go, record, inventory } = useBook();
 const showArchive = defineModel<boolean>("showArchive", { required: true });
 const petIndex = ref(0);
 const sortKey = ref<Field>();
@@ -31,6 +30,16 @@ const columns = computed(() =>
   ),
 );
 const rows = computed(() => orderedRows(props.summary, sortKey.value, order.value));
+const period = computed(() => {
+  const { sum } = props.summary;
+  if (props.point && sum.from && sum.settled.length === accountIds.length) {
+    return shortDay(sum.from) + " 至 " + shortDay(props.point.effectiveDate) + " · " + sum.days + " 天";
+  }
+  if (!sum.settled.length && sum.accounts.length === accountIds.length) return "期初库存";
+  const ids = sum.settled.length ? sum.settled : sum.accounts;
+  const scope = ids.length <= 2 ? ids.join("、") : ids.length + " 个号";
+  return sum.settled.length ? "本次收支合计 · " + scope : "期初库存 · " + scope;
+});
 watch(materials, () => {
   sortKey.value = undefined;
 });
@@ -51,6 +60,10 @@ function valueFor(key: Field, n: number | null) {
 }
 function display(key: Field, n: number | null) {
   return fmt(valueFor(key, n), key === "net" || key === "income");
+}
+// On narrow screens a long amount can wrap before the decimal fraction.
+function parts(key: Field, n: number | null) {
+  return display(key, n).split(/(?=\.)/);
 }
 function styleFor(key: Field, n: number | null) {
   return n === null ? "missing" : ["expense", "income", "net"].includes(key) ? tone(valueFor(key, n)) : "";
@@ -93,8 +106,20 @@ function styleFor(key: Field, n: number | null) {
         <tbody>
           <tr v-for="row in rows" :key="row.id" @click="details(row.i)">
             <th scope="row">
-              <button class="id" :aria-label="row.id + ' 详情'" @click.stop="details(row.i)">
+              <button
+                class="id"
+                :class="{ dated: point }"
+                :aria-label="row.id + ' 详情'"
+                @click.stop="details(row.i)"
+              >
                 <Account :id="row.id" avatar :size="36" />
+                <time
+                  v-if="row.date && row.recordedAt"
+                  :datetime="row.recordedAt"
+                  :title="row.date + ' ' + clock(row.recordedAt)"
+                  >{{ shortDay(row.date) }} {{ clock(row.recordedAt).slice(0, 5) }}</time
+                >
+                <small v-else-if="point">未盘点</small>
               </button>
             </th>
             <td
@@ -102,9 +127,19 @@ function styleFor(key: Field, n: number | null) {
               :key
               :class="[key, styleFor(key, row[key]), { compact: display(key, row[key]).length > 7 }]"
             >
-              {{ display(key, row[key]) }}
+              <span v-for="part in parts(key, row[key])" :key="part">{{ part }}</span>
             </td>
             <td class="operations">
+              <button
+                class="text-action stock"
+                :aria-label="row.id + ' 盘点'"
+                @click.stop="
+                  selected = row.i;
+                  inventory(historical ? point?.effectiveDate : undefined, row.id);
+                "
+              >
+                盘点
+              </button>
               <button
                 class="text-action"
                 :aria-label="row.id + ' 记账'"
@@ -127,7 +162,9 @@ function styleFor(key: Field, n: number | null) {
         </tbody>
         <tfoot>
           <tr>
-            <th scope="row">合计</th>
+            <th scope="row">
+              {{ summary.sum.observed && summary.sum.observed < accountIds.length ? "小计" : "合计" }}
+            </th>
             <td
               v-for="{ key } in columns"
               :key
@@ -137,7 +174,7 @@ function styleFor(key: Field, n: number | null) {
                 { compact: display(key, summary.sum[key]).length > 7 },
               ]"
             >
-              {{ display(key, summary.sum[key]) }}
+              <span v-for="part in parts(key, summary.sum[key])" :key="part">{{ part }}</span>
             </td>
             <td class="operations">
               <button class="text-action" @click="go('ledger', 'inventory')">盘点记录</button>
@@ -146,11 +183,7 @@ function styleFor(key: Field, n: number | null) {
         </tfoot>
       </table>
       <div v-if="point" class="note">
-        <span v-if="!previous">期初库存</span>
-        <span v-else
-          >{{ shortDay(previous.effectiveDate) }} 至 {{ shortDay(point.effectiveDate) }} ·
-          {{ summary.sum.days }} 天</span
-        >
+        <span>{{ period }}</span>
         <button v-if="historical" class="text-action" @click="$emit('latest')">回到最近</button>
         <button v-else-if="pending" class="text-action" @click="go('ledger', 'pending')">
           {{ pending }} 笔待核算<ChevronRight :size="14" />
@@ -188,12 +221,12 @@ table {
   table-layout: fixed;
 }
 tr > :first-child {
-  width: 17%;
-  padding-left: 13px;
+  width: 19%;
+  padding-inline: 10px 2px;
   text-align: left;
 }
 tr > :nth-child(2) {
-  width: 20%;
+  width: 18%;
 }
 thead tr > :last-child,
 tfoot tr > :last-child {
@@ -205,11 +238,11 @@ tfoot tr > :first-child {
 }
 .operations {
   text-align: center;
-  width: 21%;
+  width: 22%;
   white-space: nowrap;
 }
 .operations .text-action + button {
-  margin-left: 14px;
+  margin-left: 0.85rem;
 }
 td,
 th {
@@ -264,7 +297,29 @@ tbody tr:last-child th {
 .id {
   display: flex;
   align-items: center;
+  text-align: left;
   height: calc(3rem + 2px);
+}
+.id.dated {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 0.55rem;
+  align-content: center;
+  line-height: 1.15;
+}
+.id.dated :deep(.code) {
+  display: contents;
+}
+.id.dated :deep(.portrait) {
+  grid-row: 1 / span 2;
+}
+.id time,
+.id small {
+  font-size: calc(1rem - 2px);
+  line-height: 1.25;
+  color: var(--muted);
+  font-weight: 400;
+  white-space: nowrap;
 }
 tfoot th,
 tfoot td {
@@ -275,6 +330,10 @@ tfoot td {
 .missing {
   color: #91a7a1;
   font-weight: 400;
+}
+td.compact span {
+  display: inline-block;
+  max-width: 100%;
 }
 .note {
   padding: 0 4px;
@@ -287,19 +346,23 @@ tfoot td {
   min-height: 28px;
 }
 @container (max-width:680px) {
+  td.compact {
+    font-size: 12px;
+    letter-spacing: -0.03em;
+  }
   td,
   th {
     padding-inline: 5px;
   }
   tr > :first-child {
-    width: 19%;
+    width: 114px;
     padding-left: 6px;
   }
-  tr > :nth-child(2) {
-    width: 18%;
+  .operations {
+    width: 80px;
   }
-  .operations .text-action + button {
-    margin-left: 7px;
+  tbody .operations button:last-child {
+    display: none;
   }
   .operations .text-action {
     font-size: 13px;
@@ -316,23 +379,34 @@ tfoot td {
   .id :deep(.portrait) {
     max-width: 30px;
   }
+  .id.dated {
+    column-gap: 6px;
+  }
+  .id time,
+  .id small {
+    font-size: 11px;
+  }
 }
 @container (max-width:525px) {
+  td.compact {
+    font-size: 11px;
+  }
   .operations {
+    width: 44px;
+    padding-inline: 0;
+  }
+  .operations .stock {
+    width: 100%;
+    min-height: 44px;
+  }
+  .operations .text-action:not(.stock) {
     display: none;
   }
   tr > :first-child {
-    width: 23%;
+    width: 80px;
   }
   tr > :nth-child(2) {
-    width: 22%;
-  }
-  tr > :nth-child(5) {
-    padding-right: 6px;
-  }
-  thead tr > :nth-child(5),
-  tfoot tr > :nth-child(5) {
-    border-radius: 0 6px 6px 0;
+    width: 20%;
   }
   td,
   th {
@@ -347,7 +421,14 @@ tfoot td {
     width: 10px;
   }
   .id {
-    height: 44px;
+    height: 46px;
+  }
+  .id.dated {
+    grid-template-columns: 1fr;
+    row-gap: 2px;
+  }
+  .id.dated :deep(.code) {
+    display: inline-flex;
   }
   .id :deep(.code) {
     gap: 6px;
@@ -377,10 +458,11 @@ tfoot td {
     gap: 4px;
   }
   tr > :first-child {
+    width: 70px;
     padding-left: 4px;
   }
-  tr > :nth-child(2) {
-    width: 23%;
+  .operations {
+    width: 38px;
   }
   thead button svg {
     position: static;
@@ -400,15 +482,23 @@ tfoot td {
   .id :deep(.code) {
     gap: 3px;
   }
+  tr > :first-child {
+    width: 66px;
+  }
+  .operations {
+    width: 34px;
+  }
+  td,
+  th {
+    padding-inline: 1px;
+  }
+  .id time,
+  td.compact {
+    font-size: 10px;
+  }
   .note {
     flex-wrap: wrap;
     gap: 0;
-  }
-}
-@container (max-width:525px) {
-  td.compact {
-    font-size: 11px;
-    letter-spacing: -0.03em;
   }
 }
 @media (min-width: 1081px) {

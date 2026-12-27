@@ -57,8 +57,16 @@ function tip(day: Day) {
       ? day.gap
         ? "跨日未拆分"
         : "暂无所得数据"
-      : incomeLabel.value + " " + fmt(day.income, true) + " " + unit.value;
+      : (day.scope ? day.scope + " " : "") +
+        incomeLabel.value +
+        " " +
+        fmt(day.income, true) +
+        " " +
+        unit.value;
   return shortDay(day.date) + "　" + income + "　支出 " + fmt(day.expense ?? 0) + " " + unit.value;
+}
+function observationLabel(day: Day) {
+  return day.observed ? (day.scope ? day.scope + " " : "") + "已盘点" : "未盘点";
 }
 function tick(index: number) {
   return span.value === 7 || index === 29 || (index % 7 === 0 && index < 28);
@@ -148,8 +156,8 @@ function tick(index: number) {
           :key="day.date"
           :tabindex="cursor === i ? 0 : -1"
           :class="{ recorded: day.observed, last: day.date === end }"
-          :title="day.observed ? '已盘点' : '未盘点'"
-          :aria-label="day.date + (day.observed ? ' 已盘点' : ' 未盘点') + '，查看当日收支'"
+          :title="observationLabel(day)"
+          :aria-label="day.date + ' ' + observationLabel(day) + '，查看当日收支'"
           @focus="cursor = i"
           @keydown="move($event, i)"
           @click="$emit('pick', day.date)"

@@ -3,6 +3,7 @@ import { instantWorkspaceId } from "../../../instant.config";
 import { deriveCapability, deriveRootKey, encryptWorkspace, hashWorkspaceContent } from "../../sync/crypto";
 import { pack, seal, sealedRecord, unseal, unpack } from "./backup";
 import { blankBook, type Book } from "../model";
+import { updateInventory } from "../../domain/inventory";
 
 const date = "2026-07-20";
 const at = date + "T03:00:00Z";
@@ -34,6 +35,17 @@ function populated(): Book {
 }
 
 describe("整本备份", () => {
+  it("完整保留旧批次、单号时刻和有缺盘的日期", async () => {
+    const book = populated();
+    book.snapshots = updateInventory(book.snapshots, "2026-07-21", [
+      { id: "LG2", balance, at: "2026-07-21T03:00:00.101Z" },
+      { id: "FC", balance, at: "2026-07-21T01:30:00.045Z" },
+    ]);
+    const restored = await unpack(JSON.parse(JSON.stringify(await pack(book))));
+    expect(restored.snapshots).toEqual(book.snapshots);
+    expect(restored.snapshots[1].accounts.PT).toBeUndefined();
+    expect(restored.snapshots[0].accountTimes).toBeUndefined();
+  });
   it("导出后可完整恢复，现有 v3 附件不影响新账本", async () => {
     const book = populated();
     const withAttachments = {

@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import type { AccountId, InventoryBalance } from "../../domain/types";
 import { fields } from "./draft";
-defineProps<{ account?: AccountId }>();
+defineProps<{ account?: AccountId; compact?: boolean; disabled?: boolean }>();
 const value = defineModel<InventoryBalance>({ required: true });
 </script>
 <template>
   <label v-for="[key, label] in fields" :key>
-    <span :class="{ column: account }">{{ label }}</span>
+    <span :class="{ column: compact }">{{ label }}</span>
     <input
       v-model.number="value[key]"
       :aria-label="account ? account + ' ' + label : label"
+      :disabled="disabled"
       type="number"
       :inputmode="key === 'silverWan' ? 'decimal' : 'numeric'"
       @focus="($event.target as HTMLInputElement).select()"
@@ -36,7 +37,7 @@ input[type] {
 .column + input[type] {
   text-align: right;
 }
-@media (max-width: 660px) {
+@media (max-width: 760px) {
   .column {
     display: block;
     color: var(--muted);

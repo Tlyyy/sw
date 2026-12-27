@@ -1,5 +1,6 @@
-import { accountIds, type AccountId, type InventorySnapshot } from "../../domain/types";
-import { balanceOf, intervalTotals, type Ledger } from "../ledger/engine";
+import { accountTime } from "../../domain/inventory";
+import { accountIds, type InventoryDay } from "../../domain/types";
+import { intervalTotals, latest, type Ledger } from "../ledger/engine";
 export const fields = [
   { label: "余额 (万)", key: "balance" },
   { label: "较上次", key: "net" },
@@ -11,29 +12,62 @@ export const fields = [
 ] as const;
 export type Field = (typeof fields)[number]["key"];
 
-export function balances(ledger: Ledger, point?: InventorySnapshot, previous?: InventorySnapshot) {
-  const interval =
-    previous &&
-    point &&
-    ledger.intervals.find(
-      (pair) =>
-        pair.from.effectiveDate === previous.effectiveDate && pair.to.effectiveDate === point.effectiveDate,
-    );
-  function values(account?: AccountId) {
-    const stock = point && balanceOf(point, account);
-    const metrics = interval && intervalTotals([interval], account, "silverWan", 0);
+// Only intervals closing on this date contribute to its earnings. A later
+// observation of another account must never repeat an earlier settlement.
+export function closingTotals(ledger: Ledger, point?: InventoryDay) {
+  const pairs = ledger.intervals.filter((pair) => pair.to.effectiveDate === point?.effectiveDate);
+  const totals = pairs.length ? intervalTotals(pairs, undefined, "silverWan", 0) : undefined;
+  const accounts = accountIds.filter((id) => point?.accounts[id]);
+  return {
+    accounts,
+    settled: pairs.flatMap((pair) => pair.accounts),
+    from: pairs.length === 1 ? pairs[0].from.effectiveDate : undefined,
+    net: totals?.net ?? null,
+    expense: totals?.applied ?? null,
+    income: totals?.income ?? null,
+    days: totals?.days ?? 0,
+  };
+}
+
+export function balances(ledger: Ledger, point?: InventoryDay) {
+  const rows = accountIds.map((id, i) => {
+    const observation = point && latest(ledger, point.effectiveDate, id);
+    const stock = observation?.accounts[id];
+    const interval =
+      observation &&
+      ledger.intervals.find(
+        (pair) => pair.to.effectiveDate === observation.effectiveDate && pair.accounts.includes(id),
+      );
+    const metrics = interval && intervalTotals([interval], id, "silverWan", 0);
     return {
+      id,
+      i,
+      date: observation?.effectiveDate,
+      recordedAt: observation && accountTime(observation, id),
       balance: stock?.silverWan ?? null,
       net: metrics?.net ?? null,
       expense: metrics?.applied ?? null,
       income: metrics?.income ?? null,
       dedicated: stock?.dedicatedEggs ?? null,
       regular: stock?.regularEggs ?? null,
-      shards: stock?.innerShards ?? null,
+      shards: stock?.innerShardCount ?? null,
       days: metrics?.days ?? 0,
     };
+  });
+  const known = rows.filter((row) => row.date);
+  function total(key: "balance" | "regular" | "dedicated" | "shards") {
+    if (!known.length || known.some((row) => row[key] === null)) return null;
+    return Number(known.reduce((sum, row) => sum + row[key]!, 0).toFixed(6));
   }
-  return { sum: values(), rows: accountIds.map((id, i) => ({ id, i, ...values(id) })) };
+  const sum = {
+    ...closingTotals(ledger, point),
+    observed: known.length,
+    balance: total("balance"),
+    regular: total("regular"),
+    dedicated: total("dedicated"),
+    shards: total("shards"),
+  };
+  return { sum, rows };
 }
 export function orderedRows({ rows }: ReturnType<typeof balances>, key?: Field, order = -1) {
   if (!key) return rows;

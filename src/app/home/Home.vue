@@ -28,10 +28,9 @@ const index = computed(() =>
   ),
 );
 const point = computed(() => dates.value[index.value]);
-const previous = computed(() => dates.value[index.value + 1]);
 const current = computed(() => point.value?.effectiveDate ?? today.value);
 const hasToday = computed(() => dates.value[0]?.effectiveDate === today.value);
-const summary = computed(() => balances(ledger.value, point.value, previous.value));
+const summary = computed(() => balances(ledger.value, point.value));
 const dateLabel = new Intl.DateTimeFormat("zh-CN", {
   year: "numeric",
   month: "long",
@@ -101,7 +100,6 @@ watch(
         :summary
         :planning
         :point
-        :previous
         :pending
         :historical="index > 0"
         @latest="chosen = ''"

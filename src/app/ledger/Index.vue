@@ -67,7 +67,9 @@ function browse(query: Partial<Filter>) {
         <button class="btn" :disabled="records && !records.rows.length" @click="exportCsv">
           <Download :size="16" />导出 CSV
         </button>
-        <button class="btn" @click="inventory(actionDay)"><ClipboardList :size="16" />盘点库存</button>
+        <button class="btn" @click="inventory(actionDay, account)">
+          <ClipboardList :size="16" />盘点库存
+        </button>
         <button class="btn primary" @click="record(account, actionDay)"><Plus :size="17" />记一笔</button>
       </div>
     </div>

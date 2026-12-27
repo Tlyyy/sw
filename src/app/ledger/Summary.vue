@@ -95,39 +95,41 @@ function setDate(event: Event) {
           }}<template v-if="summary.end !== summary.from"> 至 {{ summary.end }}</template></span
         >
         <span v-if="!summary.empty">
-          {{ summary.account || "五号合计" }} · 已核算 {{ totals.days }} 天
+          {{ summary.account || "全部账号" }} · 已核算 {{ totals.days }} 天
           <template v-if="totals.days < summary.days"> / 共 {{ summary.days }} 天</template>
         </span>
       </div>
       <div v-if="summary.empty" class="first-step">
         <h2>暂无库存记录</h2>
-        <button class="btn primary" @click="inventory(summary.end)">
+        <button class="btn primary" @click="inventory(summary.end, summary.account)">
           <ClipboardList :size="16" />首次盘点
         </button>
       </div>
       <div v-else class="figures">
         <div>
           <span><TrendingUp :size="17" />{{ summary.estimated ? "估算所得" : "实际所得" }}</span>
-          <strong :class="tone(totals.income)">{{ fmt(totals.income, true) }}</strong><small>{{
-            unit
-          }}</small>
+          <strong :class="tone(totals.income)">{{ fmt(totals.income, true) }}</strong
+          ><small>{{ unit }}</small>
         </div>
         <div>
           <span><Wallet :size="17" />发生支出</span>
-          <strong>{{ fmt(totals.expense) }}</strong><small>{{ unit }}</small>
+          <strong>{{ fmt(totals.expense) }}</strong
+          ><small>{{ unit }}</small>
         </div>
         <div>
           <span><ArrowLeftRight :size="17" />库存净变</span>
-          <strong>{{ fmt(totals.net, true) }}</strong><small>{{ unit }}</small>
+          <strong>{{ fmt(totals.net, true) }}</strong
+          ><small>{{ unit }}</small>
         </div>
         <div>
           <span><Clock3 :size="17" />待核算支出</span>
-          <strong>{{ fmt(totals.pending) }}</strong><small>{{ unit }}</small>
+          <strong>{{ fmt(totals.pending) }}</strong
+          ><small>{{ unit }}</small>
         </div>
       </div>
       <div v-if="!summary.empty && totals.income === null" class="notice">
         <span>{{ reason }}</span>
-        <button class="text-action" @click="inventory(summary.end)">
+        <button class="text-action" @click="inventory(summary.end, summary.account)">
           {{ summary.noInventory ? "首次盘点" : "补录库存" }}
         </button>
       </div>

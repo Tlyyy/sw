@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AccountingEntry } from "../../domain/accounting";
+import { updateInventory } from "../../domain/inventory";
 import { movementRows, statementRows, stockRows } from "./csv";
 import { reconcile } from "./engine";
 import { filters, historyRows, movements, statement } from "./queries";
@@ -58,6 +59,67 @@ describe("收支筛选与导出", () => {
     expect(rows).toHaveLength(1);
     expect(stockRows(rows, "FC")).toEqual([expect.any(Array), [last, "10:00:00", "FC", 12, 0, 0, 0]]);
     expect(stockRows(rows)).toHaveLength(6);
+  });
+
+  it("keeps separate clocks in history and interval exports for a shared pair of dates", () => {
+    const early = last + "T09:00:00+08:00";
+    const base = snapshot(first, 10);
+    const snapshots = updateInventory([base], last, [
+      { id: "FC", at: early, balance: { ...base.accounts.FC, silverWan: 15 } },
+      { id: "PT", at: time(last), balance: { ...base.accounts.PT, silverWan: 7 } },
+    ]);
+    const mixed = reconcile({ snapshots, entries });
+    const rows = historyRows(mixed, filters({ from: last }));
+    expect(rows[0].sameTime).toBe(false);
+    expect(rows[0].balance.silverWan).toBe(22);
+    expect(stockRows(rows).slice(1)).toEqual([
+      [last, "09:00:00", "FC", 15, 0, 0, 0],
+      [last, "10:00:00", "PT", 7, 0, 0, 0],
+    ]);
+    expect(historyRows(mixed, filters({ from: last }), "MYT")).toEqual([]);
+    const selection = { metric: "silverWan", period: "week", price: 5, date: last, today: last } as const;
+    const all = statement(mixed, selection);
+    expect(all.intervals).toHaveLength(1);
+    expect(all.intervals[0]).toMatchObject({ sameTime: false, accounts: ["FC", "PT"], count: 1 });
+    const exported = statementRows(all).slice(-2);
+    expect(exported.map((row) => [row[1], row[3], row[5]])).toEqual([
+      ["FC", last + " 09:00:00", 5],
+      ["PT", last + " 10:00:00", 0],
+    ]);
+    const fc = statement(mixed, { ...selection, account: "FC" });
+    expect(fc.intervals[0]).toMatchObject({ sameTime: true, accounts: ["FC"], count: 0 });
+    expect(statementRows(fc).at(-1)).toEqual(exported[0]);
+  });
+
+  it("scopes unobserved days and drilldowns to each account's real observation interval", () => {
+    const middle = "2026-12-21";
+    const { FC, PT } = snapshot(first, 10).accounts;
+    let snapshots = updateInventory([], first, [{ id: "FC", at: time(first), balance: FC }]);
+    snapshots = updateInventory(snapshots, middle, [{ id: "PT", at: time(middle), balance: PT }]);
+    snapshots = updateInventory(snapshots, last, [
+      { id: "FC", at: time(last), balance: FC },
+      { id: "PT", at: time(last), balance: PT },
+    ]);
+    const sparse = reconcile({ snapshots, entries });
+    const selection = { metric: "silverWan", period: "day", price: 5, date: last, today: last } as const;
+    expect(statement(sparse, { ...selection, account: "MYT" })).toMatchObject({
+      noInventory: true,
+      empty: true,
+      intervals: [],
+    });
+    expect(statement(sparse, selection).intervals).toMatchObject([
+      { accounts: ["PT"], outside: false, count: 1 },
+      { accounts: ["FC"], outside: true, count: 1 },
+    ]);
+    const matching = movements(sparse, filters({ settledFrom: first, settledOn: last }));
+    expect(matching.map((r) => r.entry.accountId)).toEqual(["FC"]);
+    expect(dailyTrend(sparse, last, 3, "PT", "silverWan", 5)).toMatchObject([
+      { observed: false, opening: false },
+      { observed: true, opening: true },
+      { observed: true, opening: false },
+    ]);
+    expect(dailyTrend(sparse, last, 3, "FC", "silverWan", 5)[1].observed).toBe(false);
+    expect(dailyTrend(sparse, last, 3, undefined, "silverWan", 5)[2].scope).toBe("PT");
   });
 
   it("breaks the trend at every unknown interval, including both days of a gap", () => {

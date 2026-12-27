@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ChevronDown } from "lucide-vue-next";
+import { accountIds } from "../../domain/types";
 import { useBook } from "../context";
 import { clock, fmt, tone } from "./display";
 import type { Filter, Statement } from "./queries";
@@ -13,13 +14,17 @@ const { inventory } = useBook();
   <section class="panel intervals">
     <header>
       <h2>盘点核算明细</h2>
-      <span class="muted">{{ summary.account || "五号合计" }} · {{ summary.resource.title }}</span>
+      <span class="muted">{{ summary.account || "全部账号" }} · {{ summary.resource.title }}</span>
     </header>
-    <details v-for="{ from, to, days, outside, count, result } in summary.intervals" :key="to.effectiveDate">
+    <details
+      v-for="{ from, to, days, outside, count, result, accounts, readings, sameTime } in summary.intervals"
+      :key="from.effectiveDate + '/' + to.effectiveDate"
+    >
       <summary>
         <span class="pair">
-          <span>{{ from.effectiveDate }} {{ clock(from.recordedAt) }}</span>
-          <span>至 {{ to.effectiveDate }} {{ clock(to.recordedAt) }}</span>
+          <b v-if="!summary.account && accounts.length < accountIds.length">{{ accounts.join("、") }}</b>
+          <span>{{ from.effectiveDate }} {{ sameTime ? clock(readings[0].fromAt) : "" }}</span>
+          <span>至 {{ to.effectiveDate }} {{ sameTime ? clock(readings[0].toAt) : "" }}</span>
         </span>
         <span class="period-tag" :class="{ negative: outside }"
           >{{ days }} 天{{ outside ? " · 跨期未计入" : "" }}</span
@@ -30,14 +35,26 @@ const { inventory } = useBook();
         <ChevronDown :size="16" />
       </summary>
       <div class="details">
+        <div v-if="!sameTime" class="cutoffs">
+          <span v-for="{ id, fromAt, toAt } in readings" :key="id">
+            <b>{{ id }}</b> {{ clock(fromAt) }} → {{ clock(toAt) }}
+          </span>
+        </div>
         <p>
           库存净变 {{ fmt(result.net, true) }}，支出 {{ fmt(result.applied) }}，净转入
           {{ fmt(result.transfer, true) }}，净调增 {{ fmt(result.adjustment, true) }}。其中已记收入
           {{ fmt(result.marked) }} {{ summary.resource.unit }}。
         </p>
-        <button @click="inventory(from.effectiveDate)">上次盘点</button>
-        <button @click="inventory(to.effectiveDate)">本次盘点</button>
-        <button v-if="count" @click="$emit('browse', { settledOn: to.effectiveDate })">
+        <button @click="inventory(from.effectiveDate, accounts.length === 1 ? accounts[0] : undefined)">
+          上次盘点
+        </button>
+        <button @click="inventory(to.effectiveDate, accounts.length === 1 ? accounts[0] : undefined)">
+          本次盘点
+        </button>
+        <button
+          v-if="count"
+          @click="$emit('browse', { settledFrom: from.effectiveDate, settledOn: to.effectiveDate })"
+        >
           核对 {{ count }} 笔流水
         </button>
       </div>
@@ -85,6 +102,15 @@ summary strong {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
+}
+.pair b {
+  flex-basis: 100%;
+}
+.cutoffs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  color: var(--label);
 }
 .period-tag {
   font-size: 13px;

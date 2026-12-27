@@ -1,11 +1,7 @@
 import type { Book } from "../model";
 import type { AccountingEntry, AccountingResources } from "../../domain/accounting";
-import {
-  accountIds,
-  type AccountId,
-  type InventoryBalance,
-  type InventorySnapshot,
-} from "../../domain/types";
+import { accountTime } from "../../domain/inventory";
+import { accountIds, type AccountId, type InventoryBalance, type InventoryDay } from "../../domain/types";
 
 type LedgerBook = Pick<Book, "entries" | "snapshots">;
 export type Metric = keyof AccountingResources | "equivalent";
@@ -14,18 +10,21 @@ export type Status = "settled" | "pending" | "opening" | "draft" | "void";
 export interface Row {
   entry: AccountingEntry;
   status: Status;
+  settledFrom?: string;
   settledOn?: string;
 }
 
 export interface Interval {
-  from: InventorySnapshot;
-  to: InventorySnapshot;
+  from: InventoryDay;
+  to: InventoryDay;
+  /** Only these accounts have consecutive observations on this pair of dates. */
+  accounts: AccountId[];
   days: number;
   entries: AccountingEntry[];
 }
 
 export interface Ledger {
-  snapshots: InventorySnapshot[];
+  snapshots: InventoryDay[];
   intervals: Interval[];
   rows: Row[];
 }
@@ -57,17 +56,20 @@ export function dateRange(anchor: string, period: "day" | "week" | "month") {
   return { from, to: shiftDay(next, -1) };
 }
 
-export function latest(book: Pick<Book, "snapshots">, date: string): InventorySnapshot | undefined {
-  let found: InventorySnapshot | undefined;
+export function latest(book: Pick<Book, "snapshots">, date: string, account?: AccountId) {
+  let found: InventoryDay | undefined;
+  let foundAt = 0;
   for (const snapshot of book.snapshots) {
+    if (snapshot.effectiveDate > date) continue;
+    const time = account ? accountTime(snapshot, account) : snapshot.recordedAt;
+    if (!time) continue;
     if (
-      snapshot.effectiveDate <= date &&
-      (!found ||
-        snapshot.effectiveDate > found.effectiveDate ||
-        (snapshot.effectiveDate === found.effectiveDate &&
-          Date.parse(snapshot.recordedAt) >= Date.parse(found.recordedAt)))
+      !found ||
+      snapshot.effectiveDate > found.effectiveDate ||
+      (snapshot.effectiveDate === found.effectiveDate && Date.parse(time) >= foundAt)
     ) {
       found = snapshot;
+      foundAt = Date.parse(time);
     }
   }
   return found;
@@ -75,31 +77,62 @@ export function latest(book: Pick<Book, "snapshots">, date: string): InventorySn
 
 // Backfills use the business date first. Within that date only the actual time
 // of the movement matters, even if it was entered or corrected much later.
-function after(entry: AccountingEntry, snapshot: InventorySnapshot) {
+function after(entry: AccountingEntry, snapshot: InventoryDay) {
   return entry.effectiveDate === snapshot.effectiveDate
-    ? Date.parse(entry.occurredAt) > Date.parse(snapshot.recordedAt)
+    ? Date.parse(entry.occurredAt) > Date.parse(accountTime(snapshot, entry.accountId)!)
     : entry.effectiveDate > snapshot.effectiveDate;
 }
 
-/** Build a single chronological partition. Every confirmed movement is either
- * in the opening balance, in exactly one (previous, current] pair or pending. */
+interface Timeline {
+  points: { day: InventoryDay; interval?: Interval }[];
+  cursor: number;
+}
+
+// Different accounts can skip different days. Share a report interval only
+// when both endpoints match, while keeping the cut-offs account-specific.
+function buildTimelines(snapshots: InventoryDay[]) {
+  const timelines = new Map<AccountId, Timeline>();
+  for (const id of accountIds) timelines.set(id, { points: [], cursor: 0 });
+  const intervals: Interval[] = [];
+  for (const to of snapshots) {
+    const byStart = new Map<InventoryDay, Interval>();
+    for (const [id, { points }] of timelines) {
+      if (!to.accounts[id]) continue;
+      const from = points.at(-1)?.day;
+      if (!from) {
+        points.push({ day: to });
+        continue;
+      }
+      let interval = byStart.get(from);
+      if (!interval) {
+        interval = {
+          from,
+          to,
+          accounts: [],
+          days: (Date.parse(to.effectiveDate) - Date.parse(from.effectiveDate)) / DAY,
+          entries: [],
+        };
+        byStart.set(from, interval);
+        intervals.push(interval);
+      }
+      interval.accounts.push(id);
+      points.push({ day: to, interval });
+    }
+  }
+  return { timelines, intervals };
+}
+
+/** Each confirmed movement is in its account's opening balance, exactly
+ * one (previous, current] pair or pending after that account's last count. */
 export function reconcile(book: LedgerBook): Ledger {
-  const byDate = new Map<string, InventorySnapshot>();
+  const byDate = new Map<string, InventoryDay>();
   for (const point of book.snapshots) {
     const old = byDate.get(point.effectiveDate);
     if (!old || Date.parse(point.recordedAt) >= Date.parse(old.recordedAt))
       byDate.set(point.effectiveDate, point);
   }
   const snapshots = [...byDate.values()].sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
-  const intervals = snapshots.slice(1).map((to, index): Interval => {
-    const from = snapshots[index];
-    return {
-      from,
-      to,
-      days: (Date.parse(to.effectiveDate) - Date.parse(from.effectiveDate)) / DAY,
-      entries: [],
-    };
-  });
+  const { timelines, intervals } = buildTimelines(snapshots);
   const byId = new Map<string, AccountingEntry>();
   for (const entry of book.entries) {
     const old = byId.get(entry.id);
@@ -111,14 +144,21 @@ export function reconcile(book: LedgerBook): Ledger {
       Date.parse(a.occurredAt) - Date.parse(b.occurredAt) ||
       a.id.localeCompare(b.id),
   );
-  let cursor = 0;
   const rows = entries.map((entry): Row => {
     if (entry.status && entry.status !== "confirmed") return { entry, status: entry.status };
-    while (snapshots[cursor] && after(entry, snapshots[cursor])) cursor++;
-    if (cursor === snapshots.length) return { entry, status: "pending" };
-    if (!cursor) return { entry, status: "opening" };
-    intervals[cursor - 1].entries.push(entry);
-    return { entry, status: "settled", settledOn: snapshots[cursor].effectiveDate };
+    const timeline = timelines.get(entry.accountId)!;
+    const { points } = timeline;
+    while (points[timeline.cursor] && after(entry, points[timeline.cursor].day)) timeline.cursor++;
+    const point = points[timeline.cursor];
+    if (!point) return { entry, status: "pending" };
+    if (!point.interval) return { entry, status: "opening" };
+    point.interval.entries.push(entry);
+    return {
+      entry,
+      status: "settled",
+      settledFrom: point.interval.from.effectiveDate,
+      settledOn: point.day.effectiveDate,
+    };
   });
   return { snapshots, intervals, rows };
 }
@@ -127,10 +167,15 @@ export function movementKind(entry: AccountingEntry, leg: AccountingEntry["legs"
   return entry.source === "income" && leg.kind === "adjustment-increase" ? "income" : leg.kind;
 }
 
-export function balanceOf(point: InventorySnapshot, account?: AccountId): AccountingResources {
+export function balanceOf(point: InventoryDay, account?: AccountId): AccountingResources {
+  return sumBalances(point, account ? [account] : accountIds);
+}
+
+function sumBalances(point: InventoryDay, ids: readonly AccountId[]): AccountingResources {
   const result: AccountingResources = { silverWan: 0, dedicatedEggs: 0, regularEggs: 0, innerShards: 0 };
-  for (const id of account ? [account] : accountIds) {
+  for (const id of ids) {
     const item = point.accounts[id];
+    if (!item) continue;
     result.silverWan = round(result.silverWan + item.silverWan);
     result.dedicatedEggs += item.dedicatedEggs;
     result.regularEggs += item.regularEggs;
@@ -150,8 +195,8 @@ export function available(
   account: AccountId,
   ledger = reconcile(book),
 ): InventoryBalance | undefined {
-  const snapshot = latest(ledger, date);
-  if (!snapshot) return;
+  const snapshot = latest(ledger, date, account);
+  if (!snapshot?.accounts[account]) return;
   const balance = { ...snapshot.accounts[account] };
   // Historical ranges can end before the latest settlement. Use the actual cut-off
   // for the requested day rather than the settlement status of the latest book.
@@ -188,18 +233,26 @@ export function intervalTotals(
   eggPrice: number,
 ) {
   const value = (item: AccountingResources) => valueOf(item, metric, eggPrice);
-  let days = 0,
-    net = 0,
+  let net = 0,
     applied = 0,
     transfer = 0,
     adjustment = 0,
     marked = 0;
   let measured = true;
-  for (const interval of intervals) {
+  let days = 0;
+  let coveredUntil = -Infinity;
+  // Count the union of covered calendar days, even when several accounts'
+  // observation windows overlap or a longer gap encloses shorter ones.
+  const included = intervals.filter((pair) => !account || pair.accounts.includes(account));
+  included.sort((a, b) => a.from.effectiveDate.localeCompare(b.from.effectiveDate));
+  for (const interval of included) {
     const { from: start, to: end } = interval;
-    days += interval.days;
-    const opening = value(balanceOf(start, account));
-    const closing = value(balanceOf(end, account));
+    const until = Date.parse(end.effectiveDate);
+    days += Math.max(0, until - Math.max(coveredUntil, Date.parse(start.effectiveDate))) / DAY;
+    coveredUntil = Math.max(coveredUntil, until);
+    const ids = account ? [account] : interval.accounts;
+    const opening = value(sumBalances(start, ids));
+    const closing = value(sumBalances(end, ids));
     if (opening === null || closing === null) measured = false;
     else net += closing - opening;
     for (const entry of interval.entries) {
@@ -255,6 +308,7 @@ export function report(
   const included: Interval[] = [];
   const crossing: Interval[] = [];
   for (const pair of ledger.intervals) {
+    if (account && !pair.accounts.includes(account)) continue;
     if (pair.to.effectiveDate < from || pair.from.effectiveDate >= to) continue;
     const outside = pair.from.effectiveDate < boundary || pair.to.effectiveDate > to;
     (outside ? crossing : included).push(pair);

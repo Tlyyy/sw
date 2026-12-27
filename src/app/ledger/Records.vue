@@ -53,8 +53,11 @@ watch([filter, () => props.account, history], () => (limit.value = 30), { deep: 
     <div v-if="count || hasFilters" class="result-head" role="status">
       <span v-if="filter.to && filter.from > filter.to" class="negative">结束日期不能早于起始日期</span>
       <span v-else class="muted">
+        <template v-if="filter.settledFrom">{{ filter.settledFrom }} 至 </template>
         <template v-if="filter.settledOn">{{ filter.settledOn }} 盘点核算{{ count ? " · " : "" }}</template>
-        <template v-if="count">共 {{ count }} {{ history ? "次盘点" : "笔流水" }}</template>
+        <template v-if="count">{{
+          history ? "已盘点 " + count + " 天" : "共 " + count + " 笔流水"
+        }}</template>
       </span>
       <button v-if="hasFilters" class="btn small" @click="filter = filters()">清除筛选</button>
     </div>
@@ -62,7 +65,7 @@ watch([filter, () => props.account, history], () => (limit.value = 30), { deep: 
       <component :is="hasFilters ? ListFilter : history ? ClipboardList : BookOpenText" :size="32" />
       <h2 aria-live="polite">{{ hasFilters ? "无匹配记录" : history ? "暂无库存记录" : "暂无流水记录" }}</h2>
       <template v-if="!hasFilters">
-        <button v-if="history" class="btn" @click="inventory()">首次盘点</button>
+        <button v-if="history" class="btn" @click="inventory(today, account)">首次盘点</button>
         <button v-else class="btn" @click="record(account)">添加流水</button>
       </template>
     </div>
@@ -71,12 +74,7 @@ watch([filter, () => props.account, history], () => (limit.value = 30), { deep: 
       :rows="records.rows.slice(0, limit)"
       @inspect="$emit('inspect', $event)"
     />
-    <StockList
-      v-else
-      :rows="records.rows.slice(0, limit)"
-      :account="account"
-      @inspect="$emit('inspect', $event)"
-    />
+    <StockList v-else :rows="records.rows.slice(0, limit)" @inspect="$emit('inspect', $event)" />
     <button v-if="limit < count" class="btn more" @click="limit += 30">加载更多</button>
   </section>
 </template>

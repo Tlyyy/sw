@@ -61,10 +61,10 @@ test("本地识别六项行情，确认人工修正后保存，刷新后可追�
 
 test("神兽与宝石进度只按实付入账，同时更新资产成长历史", async ({ page }) => {
   await page.getByRole("button", { name: "录入库存" }).first().click();
-  const stock = page.getByRole("dialog", { name: "五号库存" });
+  const stock = page.getByRole("dialog", { name: "FC 库存" });
   await stock.getByLabel("FC 银子（万）").fill("1000");
   await stock.getByLabel("FC 专用蛋").fill("10");
-  await stock.getByRole("button", { name: "保存五号库存" }).click();
+  await stock.getByRole("button", { name: "保存 FC 库存" }).click();
   await expect(stock).toHaveCount(0);
   const skin = page.getByRole("button", { name: /记录 .*皮肤 #13/ });
   await skin.click();

@@ -78,17 +78,23 @@ test("更正一个号不会提前结算其他号的支出，重新盘点才更�
   await ledger(page).getByLabel("收支账号").selectOption("FC");
   const figures = ledger(page).locator(".figures strong");
   await expect(figures).toHaveText(["+6", "20", "+6", "20"]);
-  const dialog = page.getByRole("dialog", { name: "五号库存" });
+  await ledger(page).getByLabel("收支账号").selectOption("PT");
+  const dialog = page.getByRole("dialog", { name: "PT 库存" });
   await button(page, "盘点库存").click();
   await expect(dialog.getByLabel("盘点时间")).toHaveValue(/10:00/);
+  await expect(dialog.getByLabel("FC 银子（万）")).toHaveCount(0);
   await dialog.getByLabel("PT 银子（万）").fill("5");
-  await dialog.getByRole("button", { name: "保存五号库存" }).click();
+  await dialog.getByRole("button", { name: "按保存时刻重新盘点" }).click();
+  await dialog.getByRole("button", { name: "保存 PT 库存" }).click();
   await expect(dialog).toHaveCount(0);
+  await ledger(page).getByLabel("收支账号").selectOption("FC");
   await expect(figures).toHaveText(["+6", "20", "+6", "20"]);
   await button(page, "盘点库存").click();
-  await dialog.getByRole("button", { name: "按保存时刻重新盘点" }).click();
-  await dialog.getByLabel("FC 银子（万）").fill("86");
-  await dialog.getByRole("button", { name: "保存五号库存" }).click();
+  const fc = page.getByRole("dialog", { name: "FC 库存" });
+  await expect(fc.getByLabel("盘点时间")).toHaveValue(/10:00/);
+  await fc.getByRole("button", { name: "按保存时刻重新盘点" }).click();
+  await fc.getByLabel("FC 银子（万）").fill("86");
+  await fc.getByRole("button", { name: "保存 FC 库存" }).click();
   await expect(figures).toHaveText(["+6", "20", /14/, "0"]);
 });
 

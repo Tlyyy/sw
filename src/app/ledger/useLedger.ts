@@ -92,8 +92,9 @@ export function useLedger() {
       toast("已导出所选时段的收支与核算明细");
       return;
     }
-    const { from, to, settledOn } = filter.value;
-    const range = from || to ? (from || "起始") + "-" + (to || "至今") : settledOn || "全部日期";
+    const { from, to, settledFrom, settledOn } = filter.value;
+    const settlement = [settledFrom, settledOn].filter(Boolean).join("-");
+    const range = from || to ? (from || "起始") + "-" + (to || "至今") : settlement || "全部日期";
     downloadCsv(
       [views[result.view], scope, range].join("-"),
       result.view === "movements" ? movementRows(result.rows) : stockRows(result.rows, account.value),

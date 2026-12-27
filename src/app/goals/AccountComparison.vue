@@ -81,9 +81,11 @@ const mode = ref<"progress" | "gems" | "budget">("progress");
               {{
                 !observation
                   ? amount(a.need.gems)
-                  : a.estimate.gap === null
-                    ? "待核对"
-                    : amount(a.estimate.gap)
+                  : !a.balance
+                    ? "未盘点"
+                    : a.estimate.gap === null
+                      ? "待核对"
+                      : amount(a.estimate.gap)
               }}
             </td>
             <template v-if="observation">
@@ -98,7 +100,6 @@ const mode = ref<"progress" | "gems" | "budget">("progress");
       <span v-for="goal in targets" :key="goal.id">
         <b>{{ goal.name }} {{ goal.percent }}%</b> · {{ goal.detail }}
       </span>
-      <span v-if="observation">依据 {{ observation.effectiveDate }} 盘点及后续流水</span>
     </div>
   </section>
 </template>

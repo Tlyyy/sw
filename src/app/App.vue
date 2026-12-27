@@ -49,8 +49,8 @@ const overlay = shallowRef<Overlay>();
 function record(account?: AccountId, date = today.value) {
   overlay.value = { mode: "record", account, date };
 }
-function inventory(date = today.value) {
-  overlay.value = { mode: "inventory", date };
+function inventory(date = today.value, account?: AccountId) {
+  overlay.value = { mode: "inventory", date, account };
 }
 function manage() {
   overlay.value = { mode: "books" };

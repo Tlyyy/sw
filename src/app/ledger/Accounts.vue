@@ -26,7 +26,7 @@ defineEmits<{ select: [account?: AccountId] }>();
       </thead>
       <tbody>
         <tr
-          v-for="{ id, totals } in summary.rows"
+          v-for="{ id, totals, empty } in summary.rows"
           :key="id ?? 'all'"
           :class="{ selected: id === summary.account, total: !id }"
         >
@@ -40,9 +40,9 @@ defineEmits<{ select: [account?: AccountId] }>();
             </button>
           </th>
           <td :class="tone(totals.income)">{{ fmt(totals.income, true) }}</td>
-          <td :class="{ negative: totals.expense }">{{ summary.empty ? "—" : fmt(-totals.expense || 0) }}</td>
+          <td :class="{ negative: totals.expense }">{{ empty ? "—" : fmt(-totals.expense || 0) }}</td>
           <td>{{ fmt(totals.net, true) }}</td>
-          <td>{{ summary.empty ? "—" : fmt(totals.pending) }}</td>
+          <td>{{ empty ? "—" : fmt(totals.pending) }}</td>
         </tr>
       </tbody>
     </table>

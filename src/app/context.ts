@@ -10,7 +10,7 @@ interface Context {
   go: (page: Page, focus?: string) => void;
   commit: (label: string, edit: (draft: Book) => void) => Promise<boolean>;
   record: (account?: AccountId, date?: string) => void;
-  inventory: (date?: string) => void;
+  inventory: (date?: string, account?: AccountId) => void;
   voidEntry: (id: string) => void;
   toast: (message: string) => void;
 }

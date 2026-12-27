@@ -1,9 +1,32 @@
 import { describe, expect, it } from "vitest";
-import { entryTime, inventoryDraft, movementDraft, movements } from "./draft";
+import { entryTime, inventoryDraft, movementDraft, movements, stockDraft } from "./draft";
+import { updateInventory } from "../../domain/inventory";
 import { parseEntries } from "../../persistence/state";
 const date = "2025-01-01",
   at = date + "T05:30:00.189Z";
 describe("盘点与流水", () => {
+  it("新日期分别沿用各号最近实盘余额，改已有日期只选实盘账号，补录不带入未来数据", () => {
+    const later = "2025-01-02";
+    const empty = inventoryDraft();
+    const start = updateInventory([], date, [
+      { id: "FC", at, balance: { ...empty.FC, silverWan: 33, innerShardCount: null } },
+    ]);
+    const days = updateInventory(start, later, [
+      { id: "LG2", at: later + "T04:30:00Z", balance: { ...empty.LG2, regularEggs: 22 } },
+    ]);
+    const draft = stockDraft(days, later);
+    expect(draft.selected).toEqual(["LG2"]);
+    expect(draft.times).toMatchObject({ FC: "", LG2: "12:30:00" });
+    expect(draft.balances.FC).toMatchObject({ silverWan: 33, innerShardCount: null });
+    expect(stockDraft(days, later, "PT").selected).toEqual(["PT"]);
+    expect(stockDraft(days, date, "LG2").balances.LG2).toEqual(empty.LG2);
+    const future = stockDraft(days, "2025-01-03");
+    expect(future.balances.FC.silverWan).toBe(33);
+    expect(future.balances.LG2.regularEggs).toBe(22);
+    expect(future.times.LG2).toBe("");
+    draft.balances.FC.silverWan = 0;
+    expect(days[0].accounts.FC?.silverWan).toBe(33);
+  });
   it("更正库存不改变截止毫秒，也不会直接写入原余额", () => {
     const original = { effectiveDate: date, recordedAt: at, accounts: inventoryDraft() };
     const copy = inventoryDraft(original);

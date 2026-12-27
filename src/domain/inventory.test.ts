@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isDateKey, parseSnapshots } from "./inventory";
+import { accountTime, isDateKey, parseSnapshots, updateInventory } from "./inventory";
 import { accountIds, type InventorySnapshot } from "./types";
 
 function snapshot(effectiveDate = "2026-07-01"): InventorySnapshot {
@@ -37,6 +37,38 @@ describe("isDateKey", () => {
 });
 
 describe("parseSnapshots", () => {
+  it("保留未编辑账号的原始时间，修改当日最晚的记录后重新计算日期排序时间", () => {
+    const initial = snapshot();
+    const early = "2026-07-01T08:00:00.101Z";
+    const late = "2026-07-01T11:00:00.102Z";
+    const day = initial.effectiveDate;
+    const balance = { ...initial.accounts.FC, silverWan: 20 };
+    const changed = updateInventory([initial], day, [{ id: "FC", balance, at: late }]);
+    expect(changed[0].recordedAt).toBe(late);
+    expect(accountTime(changed[0], "LG2")).toBe(initial.recordedAt);
+    const earlier = parseSnapshots(updateInventory(changed, day, [{ id: "FC", balance, at: early }]));
+    expect(earlier[0].recordedAt).toBe(initial.recordedAt);
+    expect(accountTime(earlier[0], "FC")).toBe(early);
+    expect(initial.accounts.FC.silverWan).toBe(1.125);
+    expect(initial.accountTimes).toBeUndefined();
+  });
+
+  it("单号盘点只存实际账号，拒绝空记录、缺少时间、多余时间及错误的当日时间", () => {
+    const { effectiveDate, recordedAt, accounts } = snapshot();
+    const [day] = updateInventory([], effectiveDate, [{ id: "PT", balance: accounts.PT, at: recordedAt }]);
+    expect(parseSnapshots([day])[0].accounts).toEqual({ PT: accounts.PT });
+    expect(accountTime(day, "FC")).toBeUndefined();
+    for (const patch of [
+      { accounts: {}, accountTimes: {} },
+      { accountTimes: {} },
+      { accountTimes: { PT: recordedAt, MYT: recordedAt } },
+      { accountTimes: { PT: recordedAt, other: recordedAt } },
+      { accountTimes: { PT: "bad" } },
+      { recordedAt: "2026-07-01T11:00:00Z" },
+    ])
+      expect(() => parseSnapshots([{ ...day, ...patch }])).toThrow();
+  });
+
   it("requires an explicit count or null for every shard balance", () => {
     const row = snapshot();
     const legacy = {
@@ -66,7 +98,7 @@ describe("parseSnapshots", () => {
     const result = parseSnapshots([next, replacement]);
     expect(result).toEqual([replacement, next]);
     replacement.accounts.FC.silverWan = 50;
-    expect(result[0].accounts.FC.silverWan).toBe(25);
+    expect(result[0].accounts.FC?.silverWan).toBe(25);
   });
 
   it("rejects malformed input, unsupported formats, invalid dates and partial or unknown accounts", () => {

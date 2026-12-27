@@ -1,22 +1,29 @@
 <script setup lang="ts">
-import { computed } from "vue";
-import { ChevronDown } from "lucide-vue-next";
-import { accountIds, type AccountId } from "../../domain/types";
+import { ChevronDown, PenLine } from "lucide-vue-next";
+import { accountIds } from "../../domain/types";
 import { useBook } from "../context";
 import { clock, fmt } from "./display";
 import type { Observation } from "./queries";
-const props = defineProps<{ rows: Observation[]; account?: AccountId }>();
+defineProps<{ rows: Observation[] }>();
 defineEmits<{ inspect: [day: string] }>();
 const { inventory, record } = useBook();
-const accounts = computed(() => (props.account ? [props.account] : accountIds));
+function singleAccount(day: Observation) {
+  return day.readings.length === 1 ? day.readings[0].id : undefined;
+}
 </script>
 
 <template>
   <details v-for="snapshot in rows" :key="snapshot.effectiveDate" class="observation">
     <summary>
-      <time :datetime="snapshot.recordedAt">
+      <time :datetime="snapshot.effectiveDate">
         <b>{{ snapshot.effectiveDate }}</b>
-        <small class="muted">{{ clock(snapshot.recordedAt) }}</small>
+        <small v-if="singleAccount(snapshot)" class="muted">
+          {{ singleAccount(snapshot) }} · {{ clock(snapshot.readings[0].recordedAt) }}
+        </small>
+        <small v-else-if="snapshot.readings.length < accountIds.length || !snapshot.sameTime" class="muted">
+          {{ snapshot.readings.length }} 个账号
+        </small>
+        <small v-else class="muted">{{ clock(snapshot.readings[0].recordedAt) }}</small>
       </time>
       <strong>{{ fmt(snapshot.balance.silverWan) }} 万银子</strong>
       <span class="counts muted">
@@ -28,7 +35,7 @@ const accounts = computed(() => (props.account ? [props.account] : accountIds));
     <table>
       <thead>
         <tr>
-          <th>账号</th>
+          <th>账号 / 时间</th>
           <th>银子（万）</th>
           <th>普通蛋</th>
           <th>专用蛋</th>
@@ -36,19 +43,32 @@ const accounts = computed(() => (props.account ? [props.account] : accountIds));
         </tr>
       </thead>
       <tbody>
-        <tr v-for="id in accounts" :key="id">
-          <td>{{ id }}</td>
-          <td>{{ fmt(snapshot.accounts[id].silverWan) }}</td>
-          <td>{{ fmt(snapshot.accounts[id].regularEggs) }}</td>
-          <td>{{ fmt(snapshot.accounts[id].dedicatedEggs) }}</td>
-          <td>{{ fmt(snapshot.accounts[id].innerShardCount) }}</td>
+        <tr v-for="{ id, recordedAt, balance } in snapshot.readings" :key="id">
+          <td>
+            <button
+              class="edit"
+              :aria-label="'修改 ' + id + ' 盘点'"
+              @click="inventory(snapshot.effectiveDate, id)"
+            >
+              <b>{{ id }} <PenLine :size="13" aria-hidden="true" /></b>
+              <time class="muted" :datetime="recordedAt">{{ clock(recordedAt) }}</time>
+            </button>
+          </td>
+          <td>{{ fmt(balance.silverWan) }}</td>
+          <td>{{ fmt(balance.regularEggs) }}</td>
+          <td>{{ fmt(balance.dedicatedEggs) }}</td>
+          <td>{{ fmt(balance.innerShardCount) }}</td>
         </tr>
       </tbody>
     </table>
     <div class="actions">
       <button class="btn small" @click="$emit('inspect', snapshot.effectiveDate)">当日收支</button>
-      <button class="btn small" @click="record(account, snapshot.effectiveDate)">补记流水</button>
-      <button class="btn small" @click="inventory(snapshot.effectiveDate)">修改盘点</button>
+      <button class="btn small" @click="record(singleAccount(snapshot), snapshot.effectiveDate)">
+        补记流水
+      </button>
+      <button class="btn small" @click="inventory(snapshot.effectiveDate, singleAccount(snapshot))">
+        修改盘点
+      </button>
     </div>
   </details>
 </template>
@@ -75,12 +95,30 @@ summary::-webkit-details-marker {
 summary:hover {
   background: var(--wash);
 }
-time {
+summary time,
+.edit,
+.edit b {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
   gap: 6px;
   font-size: 13px;
+}
+.edit {
+  min-height: 40px;
+  color: var(--accent);
+  align-items: center;
+  gap: 4px 12px;
+}
+.edit b {
+  align-items: center;
+}
+.edit:hover b {
+  text-decoration: underline;
+}
+.edit time {
+  font-size: 13px;
+  white-space: nowrap;
 }
 small {
   font-size: 12px;
@@ -137,7 +175,10 @@ td {
     padding: 8px 3px;
   }
   :is(th, td):first-child {
-    width: 52px;
+    width: 74px;
+  }
+  .edit time {
+    font-size: 12px;
   }
   .actions {
     gap: 6px;

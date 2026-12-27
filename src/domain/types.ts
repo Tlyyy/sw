@@ -134,14 +134,17 @@ export interface InventoryBalance {
   innerShardCount: number | null;
 }
 
-/**
- * A batch inventory observation for all five accounts.
- * `effectiveDate` is the date the balances describe; `recordedAt` is the
- * audit timestamp for when the observation was entered into the app.
- */
-export interface InventorySnapshot {
+/** Only accounts actually counted on this business day are present.
+ * recordedAt is the latest cut-off on the day, never a substitute for a
+ * missing account. Older full batches have a single shared cut-off. */
+export interface InventoryDay {
   effectiveDate: string;
   recordedAt: string;
+  accounts: Partial<Record<AccountId, InventoryBalance>>;
+  accountTimes?: Partial<Record<AccountId, string>>;
+}
+
+export interface InventorySnapshot extends InventoryDay {
   accounts: Record<AccountId, InventoryBalance>;
 }
 

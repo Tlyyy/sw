@@ -3,11 +3,13 @@ import {
   accountIds,
   type AccountId,
   type InventoryBalance,
+  type InventoryDay,
   type InventorySnapshot,
 } from "../../domain/types";
-import { isDateKey } from "../../domain/inventory";
+import { accountTime, isDateKey } from "../../domain/inventory";
 import { stamp } from "../model";
 import { clock } from "../ledger/display";
+import { latest } from "../ledger/engine";
 
 export const fields = [
   ["silverWan", "银子（万）"],
@@ -23,10 +25,27 @@ export const empty = (): InventoryBalance => ({
   regularEggs: 0,
   innerShardCount: 0,
 });
-export function inventoryDraft(prior?: InventorySnapshot): InventorySnapshot["accounts"] {
+export function inventoryDraft(prior?: InventoryDay): InventorySnapshot["accounts"] {
   return Object.fromEntries(
-    accountIds.map((id) => [id, prior ? { ...prior.accounts[id] } : empty()]),
+    accountIds.map((id) => [id, prior?.accounts[id] ? { ...prior.accounts[id] } : empty()]),
   ) as InventorySnapshot["accounts"];
+}
+
+export function stockDraft(snapshots: InventoryDay[], date: string, account?: AccountId) {
+  const day = snapshots.find((s) => s.effectiveDate === date);
+  const balances = inventoryDraft(day);
+  const times = {} as Record<AccountId, string>;
+  const selected: AccountId[] = [];
+  for (const id of accountIds) {
+    const at = day && accountTime(day, id);
+    times[id] = at ? clock(at) : "";
+    if (!at) {
+      const last = latest({ snapshots }, date, id)?.accounts[id];
+      if (last) balances[id] = { ...last };
+    }
+    if (account ? account === id : !day || at) selected.push(id);
+  }
+  return { balances, times, selected, separate: !account && !!day?.accountTimes };
 }
 
 export function validateAmounts(balance: InventoryBalance, stock = false) {
@@ -49,7 +68,7 @@ export function entryTime(
   time: string,
   today: string,
   stock: boolean,
-  prior?: InventorySnapshot,
+  prior?: Pick<InventoryDay, "effectiveDate" | "recordedAt">,
 ) {
   if (!isDateKey(date) || date > today) throw new Error("请选择今天或之前的日期");
   const normalized = /^\d{2}:\d{2}$/.test(time) ? time + ":00" : time;

@@ -2,27 +2,32 @@
 import { computed } from "vue";
 import { ChevronRight, ClipboardList } from "lucide-vue-next";
 import { useBook } from "../context";
-import { balanceOf, intervalTotals, type Ledger } from "../ledger/engine";
+import { accountIds } from "../../domain/types";
+import { balanceOf, type Ledger } from "../ledger/engine";
 import { fmt, tone } from "../ledger/display";
+import { closingTotals } from "./balances";
 const props = defineProps<{ ledger: Ledger; end: string }>();
 defineEmits<{ manage: [] }>();
 const { go, inventory } = useBook();
 const rows = computed(() => {
-  const { snapshots, intervals } = props.ledger;
+  const { snapshots } = props.ledger;
   const end = snapshots.findIndex((s) => s.effectiveDate === props.end);
   return snapshots
     .slice(Math.max(0, end - 4), end + 1)
     .reverse()
-    .map((s, i) => {
-      const interval = intervals[end - i - 1];
-      const metrics = interval && intervalTotals([interval], undefined, "silverWan", 0);
+    .map((s) => {
+      const metrics = closingTotals(props.ledger, s);
+      const { accounts } = metrics;
+      const range = metrics.from && metrics.days > 1 ? metrics.days + " 天" : "";
+      const scope = accounts.length === 1 ? accounts[0] : accounts.length + " 个号";
       return {
         date: s.effectiveDate,
         balance: balanceOf(s).silverWan,
-        days: interval?.days,
-        net: metrics?.net ?? null,
-        expense: metrics ? -metrics.applied || 0 : null,
-        income: metrics?.income ?? null,
+        accounts: accounts.join("、"),
+        scope: accounts.length === accountIds.length ? range : scope,
+        net: metrics.net,
+        expense: metrics.expense ? -metrics.expense : metrics.expense,
+        income: metrics.income,
       };
     });
 });
@@ -48,8 +53,8 @@ const rows = computed(() => {
       <tbody>
         <tr v-for="row of rows" :key="row.date" @click="go('ledger', row.date)">
           <td>
-            <button :aria-label="'查看 ' + row.date + ' 收支'">
-              {{ row.date.slice(5) }}<small v-if="row.days > 1"> · {{ row.days }} 天</small>
+            <button :aria-label="'查看 ' + row.date + ' 收支'" :title="row.accounts">
+              {{ row.date.slice(5) }}<small v-if="row.scope"> · {{ row.scope }}</small>
             </button>
           </td>
           <td>{{ fmt(row.balance) }}</td>

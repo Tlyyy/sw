@@ -8,7 +8,7 @@ import {
   type AccountId,
   type Catalog,
   type EquipmentAsset,
-  type InventorySnapshot,
+  type InventoryDay,
   type PetAsset,
 } from "../domain/types";
 import { parseEntries, parseSettingsState, type SettingsState } from "../persistence/state";
@@ -28,7 +28,7 @@ export interface AssetChange {
 }
 export interface Book {
   version: 3;
-  snapshots: InventorySnapshot[];
+  snapshots: InventoryDay[];
   entries: AccountingEntry[];
   changes: AssetChange[];
   settings: SettingsState;

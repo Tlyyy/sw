@@ -38,7 +38,9 @@ const progress = computed(() => progressOf(props.row, props.beasts ? "beast" : "
       <CalendarClock :size="16" />
       预计达标 {{ duration(weeks, progress.percent === 100) }} {{ progress.percent === 100 ? "" : date }}
     </span>
-    <button v-else class="plan-link" @click="inventory()"><Wallet :size="17" />录入库存</button>
+    <button v-else class="plan-link" @click="inventory(today, row.accountId)">
+      <Wallet :size="17" />录入库存
+    </button>
   </div>
   <div v-if="row.balance" class="plan-row inventory">
     <b><Wallet :size="17" />账号库存</b>
@@ -47,7 +49,7 @@ const progress = computed(() => progressOf(props.row, props.beasts ? "beast" : "
       {{ row.balance.regularEggs }} · 内丹碎片 {{ row.balance.innerShardCount ?? "待补" }}
     </span>
     <span v-if="row.estimate.unknown" class="negative">余额为负，请核对流水或重新盘点。</span>
-    <button class="plan-link" @click="inventory()">
+    <button class="plan-link" @click="inventory(today, row.accountId)">
       {{ row.estimate.unknown ? "录入库存" : "更新库存" }}
     </button>
   </div>

@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { accountIds, type AccountId } from "../../domain/types";
+import { accountTime, updateInventory } from "../../domain/inventory";
 import { useBook } from "../context";
 import { clock, fmt } from "../ledger/display";
 import { latest } from "../ledger/engine";
-import { types, inventoryDraft, entryTime, movementDraft, movements, validateAmounts } from "./draft";
+import { types, stockDraft, entryTime, movementDraft, movements, validateAmounts } from "./draft";
 import StockGrid from "./StockGrid.vue";
+import ResourceInputs from "./ResourceInputs.vue";
 import MovementFields from "./MovementFields.vue";
 import Modal from "../ui/Modal.vue";
 
@@ -13,25 +15,36 @@ const props = defineProps<{ mode: "inventory" | "record"; date: string; account?
 const emit = defineEmits<{ close: [] }>();
 const { book, today, commit } = useBook();
 const stock = props.mode === "inventory";
+const single = stock ? props.account : undefined;
 const date = ref(props.date);
 const time = ref("");
 const notice = ref("");
 const dirty = ref(false);
 const busy = ref(false);
-const prior = computed(() => latest(book.value, date.value));
+const prior = computed(() => (stock ? latest(book.value, date.value, single) : undefined));
 const exists = computed(() => prior.value?.effectiveDate === date.value);
-const originalTime = computed(() => (exists.value ? clock(prior.value!.recordedAt) : ""));
-const accounts = ref(inventoryDraft());
+const originalTime = computed(() => {
+  const day = prior.value;
+  if (!day || !exists.value) return "";
+  if (single) return clock(accountTime(day, single)!);
+  return day.accountTimes ? "" : clock(day.recordedAt);
+});
+const sheet = ref(stockDraft([], date.value, single));
 const draft = ref(movementDraft(props.account ?? book.value.ui.recentAccount));
 const total = computed(() =>
-  accountIds.reduce((sum, id) => sum + Number(accounts.value[id].silverWan || 0), 0),
+  sheet.value.selected.reduce((sum, id) => sum + Number(sheet.value.balances[id].silverWan || 0), 0),
 );
+const stockLabel = computed(() => {
+  const ids = sheet.value.selected;
+  if (ids.length === 1) return ids[0] + " 库存";
+  return ids.length === accountIds.length ? "五号库存" : "所选库存";
+});
 
 watch(
   date,
   () => {
     if (stock) {
-      accounts.value = inventoryDraft(prior.value);
+      sheet.value = stockDraft(book.value.snapshots, date.value, single);
       dirty.value = false;
       time.value = originalTime.value;
     }
@@ -39,6 +52,18 @@ watch(
   },
   { immediate: true },
 );
+function toggleTimes() {
+  const state = sheet.value;
+  if (!state.separate) {
+    for (const id of accountIds) state.times[id] = time.value;
+  } else {
+    const stamps = new Set(state.selected.map((id) => state.times[id]));
+    if (stamps.size > 1 && !confirm("统一设置会替换所选账号的盘点时间，继续吗？")) return;
+    time.value = stamps.size === 1 ? [...stamps][0] : "";
+  }
+  state.separate = !state.separate;
+  dirty.value = true;
+}
 function changeDate(event: Event) {
   const input = event.target as HTMLInputElement;
   if (stock && dirty.value && !confirm("切换日期将放弃尚未保存的库存输入，继续吗？"))
@@ -49,21 +74,46 @@ function close() {
   if (!busy.value && (!dirty.value || confirm("放弃未保存的输入？"))) emit("close");
 }
 const timing = computed(() => {
+  if (sheet.value.separate) return "";
   if (time.value || date.value === today.value) return "";
   return stock ? "默认盘点时间 23:59:59" : "默认发生时间 12:00";
 });
 const hint = computed(() => {
-  if (!stock) return "";
-  if (exists.value) return time.value === originalTime.value ? "" : "盘点时间已改动，请核对全部账号。";
-  return prior.value ? "沿用 " + prior.value.effectiveDate + " 库存" : "";
+  if (!single || !prior.value || exists.value) return "";
+  return "上次盘点 " + prior.value.effectiveDate + " " + clock(accountTime(prior.value, single)!);
 });
-async function saveStock(recordedAt: string) {
-  for (const id of accountIds) validateAmounts(accounts.value[id], true);
-  const isZero = accountIds.every((id) => !Object.values(accounts.value[id]).some(Boolean));
-  if (isZero && !confirm("五个账号均为零库存，确认保存？")) return false;
-  const snapshot = { effectiveDate: date.value, recordedAt, accounts: accounts.value };
-  return commit((exists.value ? "更新" : "记录") + "库存 · " + date.value, (b) => {
-    b.snapshots = [...b.snapshots.filter((s) => s.effectiveDate !== date.value), snapshot];
+async function saveStock() {
+  const { balances, selected, times, separate } = sheet.value;
+  const effectiveDate = date.value;
+  const day = exists.value ? prior.value : undefined;
+  // A common blank time means one save instant. Individual corrections retain
+  // the original milliseconds, even when the time input only displays seconds.
+  const defaultAt = entryTime(effectiveDate, "", today.value, true);
+  const updates = selected.map((id) => {
+    const balance = balances[id];
+    validateAmounts(balance, true);
+    const recordedAt = day && accountTime(day, id);
+    const input = separate ? times[id] : time.value;
+    const at = input
+      ? entryTime(
+          effectiveDate,
+          input,
+          today.value,
+          true,
+          recordedAt ? { effectiveDate, recordedAt } : undefined,
+        )
+      : defaultAt;
+    return { id, balance: { ...balance }, at };
+  });
+  if (
+    selected.length === accountIds.length &&
+    updates.every(({ balance }) => !Object.values(balance).some(Boolean)) &&
+    !confirm("五个账号均为零库存，确认保存？")
+  )
+    return false;
+  const verb = exists.value ? "更新" : "记录";
+  return commit(verb + " " + stockLabel.value + " · " + effectiveDate, (b) => {
+    b.snapshots = updateInventory(b.snapshots, effectiveDate, updates);
   });
 }
 async function saveMovement(at: string) {
@@ -78,8 +128,9 @@ async function save() {
   if (busy.value) return;
   busy.value = true;
   try {
-    const at = entryTime(date.value, time.value, today.value, stock, prior.value);
-    const saved = stock ? await saveStock(at) : await saveMovement(at);
+    const saved = stock
+      ? await saveStock()
+      : await saveMovement(entryTime(date.value, time.value, today.value, false));
     if (saved) emit("close");
   } catch (e) {
     notice.value = e instanceof Error ? e.message : "请检查输入";
@@ -90,8 +141,8 @@ async function save() {
 </script>
 <template>
   <Modal
-    :title="stock ? '五号库存' : '记一笔'"
-    :width="stock ? 820 : 540"
+    :title="stock ? (single ? single + ' 库存' : '五号库存') : '记一笔'"
+    :width="stock && !single ? 920 : 540"
     :height="stock ? undefined : 'clamp(640px, 43rem, 780px)'"
     @close="close"
   >
@@ -111,12 +162,12 @@ async function save() {
           {{ name }}
         </button>
       </div>
-      <div class="line">
+      <div class="line" :class="{ batch: stock && !single }">
         <label
           >{{ stock ? "盘点日期" : "发生日期"
           }}<input type="date" :value="date" :max="today" required @input.stop @change="changeDate"
         /></label>
-        <label>
+        <label v-if="!sheet.separate">
           {{ stock ? "盘点时间" : "发生时间" }} · 北京时间
           <input
             type="time"
@@ -125,12 +176,16 @@ async function save() {
             :title="!time && date === today ? '默认使用保存时间' : undefined"
           />
         </label>
+        <span v-else class="muted separate">各号盘点时间 · 北京时间</span>
+        <button v-if="stock && !single" type="button" class="text-action switch" @click="toggleTimes">
+          {{ sheet.separate ? "统一设置时间" : "分别设置时间" }}
+        </button>
       </div>
-      <div v-if="hint || timing || (stock && exists && date === today)" class="hint muted">
+      <div v-if="hint || timing || (originalTime && !sheet.separate && date === today)" class="hint muted">
         <span v-if="timing">{{ timing }}</span>
         <span v-if="hint">{{ hint }}</span>
         <button
-          v-if="stock && exists && date === today"
+          v-if="originalTime && !sheet.separate && date === today"
           type="button"
           class="text-action"
           @click="
@@ -141,18 +196,28 @@ async function save() {
           {{ time ? "按保存时刻重新盘点" : "保留原盘点时间" }}
         </button>
       </div>
-      <StockGrid v-if="stock" v-model="accounts" />
+      <div v-if="single" class="line">
+        <ResourceInputs v-model="sheet.balances[single]" :account="single" />
+      </div>
+      <StockGrid v-else-if="stock" v-model="sheet" />
       <MovementFields v-else v-model="draft" />
     </form>
     <template #footer>
       <span v-if="notice" class="negative" role="alert">{{ notice }}</span>
-      <b v-else-if="stock" class="sum">合计 {{ fmt(total) }} 万</b>
-      <small v-else-if="draft.type === 'income'" class="income-note muted"
+      <b v-else-if="stock && !single" class="sum">合计 {{ fmt(total) }} 万</b>
+      <small v-else-if="!stock && draft.type === 'income'" class="income-note muted"
         >收入仅作标记，不重复计入所得。</small
       >
       <button class="btn" @click="close">取消</button>
-      <button class="btn primary" type="submit" form="edit-record" :disabled="busy">
-        {{ stock ? "保存五号库存" : "保存" + types[draft.type] }}
+      <button
+        class="btn primary"
+        type="submit"
+        form="edit-record"
+        :disabled="busy || (stock && !sheet.selected.length)"
+      >
+        {{
+          stock ? (sheet.selected.length === 1 ? "保存 " : "保存") + stockLabel : "保存" + types[draft.type]
+        }}
       </button>
     </template>
   </Modal>
@@ -176,6 +241,15 @@ label {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 13px;
+}
+.batch {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: end;
+}
+.switch,
+.separate {
+  font-size: 13px;
+  padding-block: 9px;
 }
 input {
   min-width: 0;
@@ -205,12 +279,20 @@ input {
   min-width: 0;
   font-size: 13px;
 }
-@media (max-width: 660px) {
+@media (max-width: 760px) {
   .sum {
     font-size: 13px;
   }
   .line {
     gap: 9px;
+  }
+  .batch {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .switch {
+    grid-column: 1/-1;
+    justify-self: end;
+    padding-block: 2px;
   }
   input[type] {
     padding-inline: 6px;

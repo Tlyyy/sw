@@ -2,7 +2,8 @@
 import { computed, nextTick, ref, watch } from "vue";
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight } from "lucide-vue-next";
 import type { AccountId } from "../../domain/types";
-import { dateRange, report, shiftDay, type Ledger, type Metric } from "./engine";
+import { dateRange, shiftDay, type Ledger, type Metric } from "./engine";
+import { dailyTrend } from "./trend";
 import { fmt, metrics, tone } from "./display";
 
 const props = defineProps<{
@@ -36,23 +37,28 @@ const monthLabel = computed(
 );
 const offset = computed(() => (new Date(month.value.from).getUTCDay() + 6) % 7);
 const days = computed(() => {
-  const recorded = new Set(props.ledger.snapshots.map((s) => s.effectiveDate));
-  return Array.from({ length: Number(month.value.to.slice(-2)) }, (_, i) => {
-    const date = shiftDay(month.value.from, i);
-    const { income, crossing } = report(props.ledger, date, date, props.account, props.metric, props.price);
+  const data = dailyTrend(
+    props.ledger,
+    month.value.to,
+    Number(month.value.to.slice(-2)),
+    props.account,
+    props.metric,
+    props.price,
+  );
+  return data.map(({ date, income, observed, gap, opening, scope }, i) => {
     const label =
       date > props.today
         ? ""
         : income !== null
           ? fmt(income, true)
-          : !recorded.has(date)
+          : !observed
             ? "缺盘"
-            : crossing.length
+            : gap
               ? "跨日"
-              : props.ledger.snapshots[0]?.effectiveDate === date
+              : opening
                 ? "期初"
                 : "缺数";
-    return { date, label, income, day: i + 1 };
+    return { date, label, income, scope, day: i + 1 };
   });
 });
 function choose(date: string) {
@@ -122,7 +128,7 @@ function cellStyle(item: (typeof days.value)[number]) {
           <ChevronRight :size="15" />
         </button>
         <span class="muted"
-          >{{ account || "五号合计" }} · {{ metrics[metric].title }}（{{ metrics[metric].unit }}）</span
+          >{{ account || "全部账号" }} · {{ metrics[metric].title }}（{{ metrics[metric].unit }}）</span
         >
       </div>
       <div class="month-grid">
@@ -135,7 +141,8 @@ function cellStyle(item: (typeof days.value)[number]) {
           :aria-current="item.date === today ? 'date' : undefined"
           @focus="cursor = item.date"
           @keydown="move($event, item.day - 1)"
-          :aria-label="item.date + ' ' + item.label"
+          :aria-label="item.date + ' ' + item.label + (item.scope ? ' ' + item.scope : '')"
+          :title="item.scope || undefined"
           :style="cellStyle(item)"
           :aria-pressed="item.date === date"
           :class="{ selected: item.date === date }"

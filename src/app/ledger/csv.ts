@@ -1,7 +1,7 @@
-import { accountIds, type AccountId } from "../../domain/types";
+import type { AccountId } from "../../domain/types";
 import { clock, kinds, statuses } from "./display";
 import { movementKind } from "./engine";
-import type { Movement, Observation, Statement } from "./queries";
+import { stockReadings, type Movement, type Observation, type Statement } from "./queries";
 
 export function statementRows(s: Statement) {
   const chosen = s.rows.filter((row) => !s.account || row.id === s.account);
@@ -41,6 +41,7 @@ export function statementRows(s: Statement) {
     [],
     [
       "区间明细",
+      "账号",
       "上次盘点",
       "本次盘点",
       "天数",
@@ -51,18 +52,21 @@ export function statementRows(s: Statement) {
       "净调增",
       "其中已记收入",
     ],
-    ...s.intervals.map(({ outside, from, to, days, result }) => [
-      outside ? "跨期未计入" : "已计入",
-      from.effectiveDate + " " + clock(from.recordedAt),
-      to.effectiveDate + " " + clock(to.recordedAt),
-      days,
-      result.income,
-      result.net,
-      result.applied,
-      result.transfer,
-      result.adjustment,
-      result.marked,
-    ]),
+    ...s.intervals.flatMap(({ outside, from, to, days, readings }) =>
+      readings.map(({ id, fromAt, toAt, result }) => [
+        outside ? "跨期未计入" : "已计入",
+        id,
+        from.effectiveDate + " " + clock(fromAt),
+        to.effectiveDate + " " + clock(toAt),
+        days,
+        result.income,
+        result.net,
+        result.applied,
+        result.transfer,
+        result.adjustment,
+        result.marked,
+      ]),
+    ),
   ];
 }
 
@@ -78,6 +82,7 @@ export function movementRows(rows: Movement[]) {
       "专用蛋",
       "内丹碎片",
       "状态",
+      "上次盘点日期",
       "核算日期",
       "备注",
       "项目备注",
@@ -86,7 +91,7 @@ export function movementRows(rows: Movement[]) {
       "任务编号",
       "对应账号",
     ],
-    ...rows.flatMap(({ entry, status, settledOn, peer }) =>
+    ...rows.flatMap(({ entry, status, settledFrom, settledOn, peer }) =>
       entry.legs.map((leg) => [
         entry.effectiveDate,
         clock(entry.occurredAt),
@@ -97,6 +102,7 @@ export function movementRows(rows: Movement[]) {
         leg.resources.dedicatedEggs,
         leg.resources.innerShards,
         statuses[status],
+        settledFrom,
         settledOn,
         entry.note,
         leg.note,
@@ -110,22 +116,18 @@ export function movementRows(rows: Movement[]) {
 }
 
 export function stockRows(rows: Observation[], account?: AccountId) {
-  const accounts = account ? [account] : accountIds;
   return [
     ["盘点日期", "时间", "账号", "银子（万）", "普通蛋", "专用蛋", "内丹碎片"],
     ...rows.flatMap((s) =>
-      accounts.map((id) => {
-        const b = s.accounts[id];
-        return [
-          s.effectiveDate,
-          clock(s.recordedAt),
-          id,
-          b.silverWan,
-          b.regularEggs,
-          b.dedicatedEggs,
-          b.innerShardCount,
-        ];
-      }),
+      stockReadings(s, account).map(({ id, balance: b, recordedAt }) => [
+        s.effectiveDate,
+        clock(recordedAt),
+        id,
+        b.silverWan,
+        b.regularEggs,
+        b.dedicatedEggs,
+        b.innerShardCount,
+      ]),
     ),
   ];
 }
