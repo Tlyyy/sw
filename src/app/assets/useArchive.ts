@@ -18,7 +18,7 @@ export function useArchive(book: ComputedRef<Book>) {
   const chosen = ref<string[]>([]);
 
   const data = computed(() => currentCatalog(book.value));
-  const pets = computed(() => buildPetViews(data.value));
+  const pets = computed(() => buildPetViews(data.value, book.value.settings.overrides));
   const all = computed<Asset[]>(() => [...pets.value, ...data.value.equipment]);
   const byId = computed(() => new Map(all.value.map((item) => [item.id, item])));
   const index = computed(() => new Map(all.value.map((item) => [item.id, searchFields(item)])));

@@ -19,7 +19,10 @@ export function plan(
   const settings = book.settings.settings;
   const market = marketItems(data, book.settings.gemPriceOverrides);
   const prices = Object.fromEntries(market.map((row) => [row.name, row.price || row.basePrice]));
-  const pets = buildPetViews({ ...data, pets: data.pets.filter((p) => p.beastType) });
+  const pets = buildPetViews(
+    { ...data, pets: data.pets.filter((p) => p.beastType) },
+    book.settings.overrides,
+  );
   const gems = equipmentGoals(data, prices, target);
   const accounts = data.accounts.map(({ id: accountId }) => {
     const balance = available(book, today, accountId, ledger);

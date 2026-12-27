@@ -124,6 +124,28 @@ describe("目标预算", () => {
     expect(forecast({ ...need, shards: 3 }, { ...inv, innerShardCount: null }, rates).weeks).toBeNull();
     expect(forecast({ ...need, shards: 3 }, inv, rates).weeks).toBe(3);
   });
+
+  it("FC 只剩皮肤时，立即补购的银子缺口和等待产出的周数分别核算", () => {
+    const book = blankBook();
+    book.snapshots = [point(today, 195)];
+    book.settings.overrides["FC:snake1:skin"] = { done: true };
+    for (const action of ["innerDan", "book", "ornament", "advance1", "advance2", "strengthen"])
+      book.settings.overrides["FC:horse:" + action] = { done: true };
+    const fc = plan(book, today).accounts[0];
+    const horse = fc.beasts.find((b) => b.pet.beastType === "horse")!;
+    expect(horse).toMatchObject({ stages: 7, done: 6, percent: 86, pet: { role: { primary: "已打书" } } });
+    expect(horse.completed).toEqual(["换神兽内丹", "打书", "饰品", "进阶1", "进阶2", "马强化"]);
+    expect(horse.pending.map((g) => g.task.actionKey)).toEqual(["skin"]);
+    expect(fc.estimate).toMatchObject({ eggs: 40, beastCost: 220, beastGap: 25, beastWeeks: 2 });
+    expect(fc.estimate.gap).toBeGreaterThan(25);
+    book.snapshots[0].accounts.FC!.regularEggs = 5;
+    expect(plan(book, today).accounts[0].estimate).toMatchObject({
+      eggs: 35,
+      beastCost: 192.5,
+      beastGap: 0,
+      beastWeeks: 0,
+    });
+  });
 });
 
 describe("实际进度", () => {
@@ -139,6 +161,44 @@ describe("实际进度", () => {
     const goal = plan(book, today).accounts[0].items[0];
     expect(() => settle(book, goal, { ...actual, time: "15:31" }, today)).toThrow("晚于当前时间");
     expect(book).toEqual(blankBook());
+  });
+
+  it("打书完成和撤销只改变对应神兽，不能连带跳过换内丹", () => {
+    const book = blankBook();
+    const horse = () => plan(book, today).accounts[0].beasts.find((b) => b.pet.beastType === "horse")!;
+    const before = horse();
+    const goal = before.pending.find((g) => g.task.actionKey === "book")!;
+    settle(book, goal, actual, today);
+    const after = horse();
+    expect(after.done).toBe(before.done + 1);
+    expect(after.stages).toBe(before.stages);
+    expect(after.pet.role.primary).toBe("已打书");
+    expect(after.pet.searchText).not.toContain("待打书");
+    expect(after.pet.skills).toEqual(before.pet.skills);
+    expect(after.pending.find((g) => g.task.actionKey === "innerDan")?.task.shardCount).toBe(50);
+    expect(after.pet.beastCost?.estimates.some((r) => r.key === "book")).toBe(false);
+    voidMovement(book, book.entries[0].id);
+    expect(horse().pet.role.primary).toBe("待打书");
+    expect(horse().completed).not.toContain("打书");
+    expect(horse().pending.some((g) => g.task.actionKey === "book")).toBe(true);
+  });
+
+  it("神兽技能更新后保留已记打书和内丹次数，使用新技能定位", () => {
+    const book = blankBook();
+    book.settings.overrides["FC:horse:book"] = { done: true };
+    book.settings.overrides["FC:horse:innerDan"] = { done: true };
+    book.changes.push({
+      id: "skills",
+      assetId: "FC:pet:21",
+      date: today,
+      at: stamp(today, "10:00"),
+      label: "更新技能",
+      pet: { skills: ["高级必杀", "高级吸血", "高级连击", "高级强力", "高级偷袭"] },
+    });
+    const horse = plan(book, today).accounts[0].beasts.find((b) => b.pet.beastType === "horse")!;
+    expect(horse.pet.role.primary).toBe("全力单攻");
+    expect(horse.completed).toEqual(["换神兽内丹", "打书"]);
+    expect(horse.stages).toBe(7);
   });
 
   it("按任务 ID 结算一次，同步更新档案、可用资源与统一流水，可撤销重记", () => {
@@ -191,6 +251,11 @@ describe("实际进度", () => {
     settle(book, next, { ...actual, silver: 0, zero: true }, today);
     expect(book.entries).toHaveLength(2);
     expect(book.changes).toHaveLength(1);
+    const finished = plan(book, today)
+      .accounts.flatMap((a) => a.beasts)
+      .find((b) => b.pet.id === g.pet.id)!;
+    expect(finished.completed).toContain("洗护符");
+    expect(finished.done + finished.pending.length).toBe(finished.stages);
     validateBook(book);
   });
 

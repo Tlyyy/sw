@@ -14,7 +14,7 @@ const query = ref(""),
   list = ref<HTMLElement>();
 const items = computed(() => {
   const data = currentCatalog(book.value);
-  const all: Asset[] = [...buildPetViews(data), ...data.equipment];
+  const all: Asset[] = [...buildPetViews(data, book.value.settings.overrides), ...data.equipment];
   return all.map((item) => ({
     item,
     text: searchFields(item) + " " + ("skills" in item ? item.skills.join(" ") : item.gem.name),

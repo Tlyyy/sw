@@ -2,7 +2,7 @@
 import { computed } from "vue";
 import { ChevronRight, CircleCheck, ListChecks } from "lucide-vue-next";
 import { useBook } from "../context";
-import { beastStages, nameplate } from "../assets/archive";
+import { nameplate } from "../assets/archive";
 import type { BeastGoal } from "./beasts";
 import type { AccountPlan } from "./engine";
 import { amount } from "./figures";
@@ -13,11 +13,6 @@ const index = defineModel<number>({ required: true });
 defineEmits<{ record: [task: BeastGoal] }>();
 const { go } = useBook();
 const beast = computed(() => props.rows[index.value]);
-const completed = computed(() =>
-  beastStages(beast.value.pet)
-    .filter((step) => step.done)
-    .map((step) => step.label),
-);
 </script>
 
 <template>
@@ -105,8 +100,8 @@ const completed = computed(() =>
         </table>
       </div>
       <p v-else class="done"><CircleCheck :size="22" />已完成全部养成</p>
-      <p v-if="completed.length" class="complete">
-        <CircleCheck :size="15" />已完成 {{ completed.join("、") }}
+      <p v-if="beast.done" class="complete">
+        <CircleCheck :size="15" />已完成 {{ beast.done }} 项 · {{ beast.completed.join("、") }}
       </p>
     </section>
   </div>
@@ -142,6 +137,9 @@ button small {
 .complete svg,
 .done {
   color: var(--accent);
+}
+.complete svg {
+  flex-shrink: 0;
 }
 .done {
   justify-content: center;

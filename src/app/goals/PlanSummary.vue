@@ -17,6 +17,23 @@ const date = computed(() =>
   weeks.value && weeks.value < 5200 ? shiftDay(today.value, 7 * weeks.value) : "",
 );
 const progress = computed(() => progressOf(props.row, props.beasts ? "beast" : "gem"));
+const beastSummary = computed(() => {
+  const { need, estimate } = props.row;
+  const { eggs, shards, beastCost, beastGap } = estimate;
+  const parts: string[] = [];
+  if (eggs === null) {
+    if (need.beasts) parts.push(`需 ${amount(need.beasts)} 万银子`);
+    if (need.eggs) parts.push(`需 ${need.eggs} 个蛋`);
+  } else {
+    if (eggs) parts.push(`补购 ${eggs} 个蛋`);
+    if (beastCost === null) parts.push("蛋价待定");
+    else if (beastCost) parts.push(`合计约 ${amount(beastCost)} 万银子`);
+    if (beastGap) parts.push(`还差 ${amount(beastGap)} 万`);
+  }
+  if (shards) parts.push(`缺 ${shards} 片内丹`);
+  if (shards === null && need.shards) parts.push(`需 ${need.shards} 片内丹`);
+  return parts.join(" · ");
+});
 </script>
 
 <template>
@@ -30,10 +47,8 @@ const progress = computed(() => progressOf(props.row, props.beasts ? "beast" : "
       }}</b
     >
     <PlanMeter :percent="progress.percent" />
-    <span v-if="beasts">
-      还需 {{ amount(row.need.beasts) }} 万银子 · {{ row.need.eggs }} 个蛋 · {{ row.need.shards }} 片内丹
-    </span>
-    <span v-else>还需 {{ amount(row.gap) }} 颗，约 {{ amount(row.need.gems) }} 万银币</span>
+    <span v-if="beasts && beastSummary">{{ beastSummary }}</span>
+    <span v-else-if="!beasts">还需 {{ amount(row.gap) }} 颗，约 {{ amount(row.need.gems) }} 万银币</span>
     <span v-if="row.balance" class="forecast">
       <CalendarClock :size="16" />
       预计达标 {{ duration(weeks, progress.percent === 100) }} {{ progress.percent === 100 ? "" : date }}

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import path from "node:path";
+import { seedBook } from "./seed";
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/#/goals");
@@ -105,6 +106,58 @@ test("神兽与宝石进度只按实付入账，同时更新资产成长历史",
   await detail.getByRole("button", { name: "成长历史" }).click();
   await expect(detail.getByText(/关联流水.*1.25/)).toBeVisible();
   await expect(detail.getByText(/66 \/ 256/)).toBeVisible();
+});
+
+test("FC 小马只差皮肤，六项已完成与补购缺口按账号显示", async ({ page }) => {
+  await page.clock.setFixedTime(new Date("2026-12-27T04:00:00Z"));
+  const settings = await page.evaluate(async () => {
+    const path = "/src/app/model.ts";
+    const { blankBook }: typeof import("../../src/app/model") = await import(path);
+    return blankBook().settings;
+  });
+  settings.overrides["FC:snake1:skin"] = { done: true };
+  for (const step of ["book", "innerDan", "ornament", "advance1", "advance2", "strengthen"]) {
+    settings.overrides["FC:horse:" + step] = { done: true };
+  }
+  const recordedAt = "2026-12-27T02:00:00Z";
+  await seedBook(page, {
+    settings,
+    snapshots: [
+      {
+        effectiveDate: "2026-12-27",
+        recordedAt,
+        accountTimes: { FC: recordedAt },
+        accounts: { FC: { silverWan: 195, dedicatedEggs: 0, regularEggs: 0, innerShardCount: 0 } },
+      },
+    ],
+  });
+
+  const horse = page
+    .getByRole("table", { name: "神兽毕业明细" })
+    .getByRole("row")
+    .filter({ hasText: "神兽龙马" });
+  await horse.getByRole("button", { name: /^神兽龙马 .*#21$/ }).click();
+  await expect(horse.getByText("已打书", { exact: true }).filter({ visible: true })).toBeVisible();
+  await expect(horse.getByText(/6\s*\/\s*7/)).toBeVisible();
+  const pending = page.getByRole("table", { name: "待办明细" });
+  await expect(pending.locator("tbody tr")).toHaveCount(1);
+  await expect(pending.getByRole("cell", { name: "皮肤", exact: true })).toBeVisible();
+  const completed = page.locator(".beast-grid .complete");
+  await expect(completed).toContainText("已完成 6 项");
+  for (const label of ["打书", "换神兽内丹", "饰品", "进阶1", "进阶2", "马强化"]) {
+    await expect(completed).toContainText(label);
+  }
+  await expect(completed).not.toContainText("皮肤");
+
+  const summary = page.getByRole("region", { name: "账号养成明细" });
+  await expect(summary).toContainText(/可用\s*195\s*万/);
+  await expect(summary).toContainText(/补购\s*40\s*个蛋/);
+  await expect(summary).toContainText(/约\s*220\s*万/);
+  await expect(summary).toContainText(/还差\s*25\s*万/);
+  for (const account of ["LG2", "LG1", "PT", "MYT"]) {
+    await page.getByRole("group", { name: "查看账号" }).getByRole("button", { name: account }).click();
+    await expect(horse.getByText("待打书", { exact: true }).filter({ visible: true })).toBeVisible();
+  }
 });
 
 test("切换半年、一年和自选日期时逐件预测，表格能并排对照两个期限", async ({ page }) => {

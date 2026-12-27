@@ -1,4 +1,5 @@
 import { taskDisplayType } from "../../domain/plans";
+import { skillsNeedBook } from "../../domain/pets";
 import type { AccountId, Catalog, InventoryBalance, PetView } from "../../domain/types";
 import type { Book } from "../model";
 import { amount, round, ratio } from "./figures";
@@ -19,26 +20,30 @@ interface BeastTask {
 // Use those facts for permanent upgrades and the saved flags for consumables.
 function beastTasks(pet: PetView, config: Catalog["beastConfig"], book: Book) {
   const pending: BeastTask[] = [];
+  const completed: string[] = [];
   const type = pet.beastType;
   const cost = pet.beastCost;
-  if (!type || !cost) return { pending, stages: 0 };
-  const pendingBook = pet.role.primary === "待打书";
+  if (!type || !cost) return { pending, completed };
+  // Updating the displayed role must never mark the independent shard task done.
+  const needsInnerDan = type === "horse" && skillsNeedBook(pet) && pet.skillCount <= 4;
   const typeLabel = taskDisplayType(pet).label;
-  let stages = config.costRules.filter((r) => !r.appliesTo || type === "horse").length;
   for (const action of config.taskActionOrder) {
+    const id = `${pet.accountId}:${type}:${action.key}`;
+    const override = book.settings.overrides[id];
+    // A completed optional task stays in the history even after the skill
+    // sheet is updated and no longer generates an estimate for it.
+    if (action.kind !== "确认" && override?.done) {
+      completed.push(action.label);
+      continue;
+    }
     const rule =
       cost.missing.find((r) => r.key === action.sourceKey) ??
       cost.estimates.find((r) => r.key === action.sourceKey);
-    const shardCount =
-      action.key === "innerDan" && type === "horse" && pendingBook && pet.skillCount <= 4
-        ? config.innerShardRequirement
-        : 0;
-    if (!rule && !shardCount) continue;
-    const id = `${pet.accountId}:${type}:${action.key}`;
-    const override = book.settings.overrides[id];
-    if (action.kind !== "确认") {
-      stages++;
-      if (override?.done) continue;
+    const shardCount = action.key === "innerDan" && needsInnerDan ? config.innerShardRequirement : 0;
+    if (!rule && !shardCount) {
+      if (config.costRules.some((r) => r.key === action.sourceKey && (!r.appliesTo || type === "horse")))
+        completed.push(action.label);
+      continue;
     }
     const eggCount = rule?.eggCount ?? 0;
     const base = eggCount ? eggCount * book.settings.settings.eggPriceWan : (rule?.priceWan ?? 0);
@@ -54,9 +59,9 @@ function beastTasks(pet: PetView, config: Catalog["beastConfig"], book: Book) {
       priceWan: shardCount ? 0 : (override?.priceWan ?? base),
     });
   }
-  if (!pendingBook)
+  if (!pending.some((task) => task.actionKey === "book"))
     pending.sort((a, b) => Number(a.actionKey === "talisman") - Number(b.actionKey === "talisman"));
-  return { pending, stages };
+  return { pending, completed };
 }
 
 const paid = (book: Book, task: BeastTask) =>
@@ -117,8 +122,9 @@ export function beastPlan(
   config: Catalog["beastConfig"],
   balance?: InventoryBalance,
 ) {
-  const { pending: missing, stages } = beastTasks(pet, config, book);
+  const { pending: missing, completed } = beastTasks(pet, config, book);
   const pending = missing.map((task) => taskGoal(book, task, pet, balance));
-  const done = stages - pending.length;
-  return { pet, pending, stages, done, percent: ratio(done, stages) };
+  const done = completed.length;
+  const stages = done + pending.length;
+  return { pet, pending, completed, stages, done, percent: ratio(done, stages) };
 }

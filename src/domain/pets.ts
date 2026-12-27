@@ -1,4 +1,5 @@
 import type { BeastConfig, BeastCostSummary, Catalog, PetAnalysis, PetAsset, PetView } from "./types";
+import type { TaskOverride } from "./plans";
 
 const getStat = (rows: Array<[string, string]>, label: string) => rows.find(([name]) => name.includes(label))?.[1] || "";
 const firstNumber = (value: unknown) => Number(String(value ?? "").match(/\d+/)?.[0] || 0);
@@ -11,7 +12,7 @@ const beastBaseAptitudes: Record<string, Record<string, number>> = {
   神兽龙马: { attack: 1500, defense: 1500, stamina: 1450, magic: 1450, speed: 1400 },
 };
 
-function isPendingBook(row: PetView) {
+export function skillsNeedBook(row: PetView) {
   if (row.skills.filter((skill) => skill === "空").length >= 4) return true;
   if (!row.name.includes("神兽") || row.name !== "神兽青蛇") return false;
   const counted = row.skills.filter(isCountedSkill).length;
@@ -23,7 +24,7 @@ function isPendingBook(row: PetView) {
 function classify(row: PetView): PetAnalysis {
   const text = row.skills.join("、");
   const isBeast = row.name.includes("神兽") || row.life === "永生";
-  if (isPendingBook(row)) return { primary: "待打书", tone: "pending", tags: unique(["待打书", isBeast ? "神兽" : ""]), advice: "技能未成型，先按待打书半成品处理。" };
+  if (skillsNeedBook(row)) return { primary: "待打书", tone: "pending", tags: unique(["待打书", isBeast ? "神兽" : ""]), advice: "技能未成型，先按待打书半成品处理。" };
   const forcedRole = row.name === "桃花精灵" ? "千速" : ["赤炎童子", "冥卫"].includes(row.name) ? "卡速" : "";
   if (forcedRole) return { primary: forcedRole, tone: "speed", tags: unique([forcedRole, isBeast ? "神兽" : ""]), advice: forcedRole === "千速" ? "优先比较速度、生存和速度资质。" : "优先比较速度、生存和抗性。" };
 
@@ -61,15 +62,20 @@ function stageFlags(row: PetView) {
   return { ornament: row.name !== "神兽龙马", advance1: minDelta >= 50, advance2: minDelta >= 70, skin: false, strengthen: false, ...row.beastProgress };
 }
 
-function beastCost(row: PetView, config: BeastConfig, typeKey: PetView["beastType"]): BeastCostSummary | undefined {
+type TaskStates = Readonly<Record<string, TaskOverride>>;
+
+function beastCost(row: PetView, config: BeastConfig, typeKey: PetView["beastType"], tasks: TaskStates): BeastCostSummary | undefined {
   if (!typeKey) return undefined;
   const flags = stageFlags(row);
   const missing = config.costRules.filter((rule) => (!rule.appliesTo || typeKey === "horse") && !flags[rule.key as keyof typeof flags]).map((rule) => ({ ...rule, kind: "confirmed" as const }));
   const estimates = [] as BeastCostSummary["estimates"];
   const bookRule = config.estimateRules.find((rule) => rule.key === "book");
   const talismanRule = config.estimateRules.find((rule) => rule.key === "talisman");
-  if (isPendingBook(row) && bookRule) estimates.push({ ...bookRule, eggCount: 0, kind: "estimate" });
-  if (config.talismanMissingByFolder[row.accountId]?.includes(typeKey) && talismanRule) estimates.push({ ...talismanRule, eggCount: 0, kind: "estimate" });
+  const prefix = row.accountId + ":" + typeKey + ":";
+  if (skillsNeedBook(row) && bookRule && !tasks[prefix + "book"]?.done)
+    estimates.push({ ...bookRule, eggCount: 0, kind: "estimate" });
+  if (config.talismanMissingByFolder[row.accountId]?.includes(typeKey) && talismanRule && !tasks[prefix + "talisman"]?.done)
+    estimates.push({ ...talismanRule, eggCount: 0, kind: "estimate" });
   const totalWan = missing.reduce((sum, item) => sum + item.priceWan, 0);
   const estimatedWan = estimates.reduce((sum, item) => sum + item.priceWan, 0);
   return { missing, estimates, totalWan, estimatedWan, totalWithEstimate: totalWan + estimatedWan, eggCount: missing.reduce((sum, item) => sum + item.eggCount, 0) };
@@ -96,10 +102,15 @@ function baseView(pet: PetAsset): PetView {
   return view;
 }
 
-export function buildPetViews(catalog: Catalog): PetView[] {
+export function buildPetViews(catalog: Catalog, tasks: TaskStates = {}): PetView[] {
   const views = catalog.pets.map(baseView);
   for (const row of views) {
-    row.beastCost = beastCost(row, catalog.beastConfig, row.beastType);
+    // A confirmed book task supersedes empty slots in an older skill snapshot.
+    // Keep a specific combat role when the current skills already identify one.
+    if (row.beastType && row.role.primary === "待打书" && tasks[row.accountId + ":" + row.beastType + ":book"]?.done) {
+      row.role = { primary: "已打书", tone: "", tags: ["已打书", "神兽"], advice: "技能档案待更新。" };
+    }
+    row.beastCost = beastCost(row, catalog.beastConfig, row.beastType, tasks);
     row.searchText = [row.accountId, row.name, row.meta, row.heart, row.role.primary, ...row.role.tags, ...row.skills, ...row.panel.flat(), ...row.aptitudes.flat()].filter(Boolean).join(" ").toLowerCase();
   }
   return views;

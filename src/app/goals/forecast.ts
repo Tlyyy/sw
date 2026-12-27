@@ -26,10 +26,12 @@ export function forecast(need: Resources, balance: InventoryBalance | undefined,
   const eggs = unknown ? null : Math.max(0, need.eggs - balance.dedicatedEggs - balance.regularEggs);
   const shards =
     unknown || balance.innerShardCount === null ? null : Math.max(0, need.shards - balance.innerShardCount);
-  const total =
-    eggs === null || (eggs && !weekly.eggPrice)
-      ? null
-      : round(need.beasts + need.gems + eggs * weekly.eggPrice);
+  // Price today's shortfall once, after applying this account's egg inventory.
+  // Future weekly drops only affect the time estimate, not today's purchase.
+  const beastCost =
+    eggs === null || (eggs && !weekly.eggPrice) ? null : round(need.beasts + eggs * weekly.eggPrice);
+  const beastGap = beastCost === null || unknown ? null : round(Math.max(0, beastCost - balance.silverWan));
+  const total = beastCost === null ? null : round(beastCost + need.gems);
   const gap = total === null || unknown ? null : round(Math.max(0, total - balance.silverWan));
   const silver = Math.max(0, weekly.silver ?? 0);
   const toBuy = (n: number) => Math.max(0, (eggs ?? 0) - Math.floor(n * weekly.eggs));
@@ -74,5 +76,5 @@ export function forecast(need: Resources, balance: InventoryBalance | undefined,
       weeks = remaining <= 0 ? beastWeeks : silver ? beastWeeks + Math.ceil(remaining / silver - 1e-9) : null;
     }
   }
-  return { eggs, shards, total, gap, beastWeeks, weeks, unknown };
+  return { eggs, shards, beastCost, beastGap, total, gap, beastWeeks, weeks, unknown };
 }
