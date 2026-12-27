@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import { KeyRound, LockKeyhole, LoaderCircle } from "lucide-vue-next";
-import { local } from "./useSession";
+import { canSwitch, local } from "./useSession";
 defineProps<{ loading: boolean; error: string }>();
 const emit = defineEmits<{ open: [password: string] }>();
 const password = ref("");
@@ -33,6 +33,7 @@ function submit() {
           <LoaderCircle v-if="loading" :size="18" class="spinner" /><LockKeyhole v-else :size="17" />
           {{ local ? "重新读取本机数据" : loading ? "正在解锁…" : "解锁账本" }}
         </button>
+        <a v-if="canSwitch && !local" class="btn" href="./">返回独立本机账本</a>
       </div>
     </form>
   </div>

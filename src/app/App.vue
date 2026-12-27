@@ -27,6 +27,11 @@ const {
   error,
   warning,
   saving,
+  gemStatus,
+  syncing,
+  syncWarning,
+  pauseSync,
+  retrySync,
   loading,
   notice,
   open,
@@ -56,6 +61,10 @@ function search() {
 function close() {
   overlay.value = undefined;
 }
+function retry() {
+  close();
+  retrySync();
+}
 function logout() {
   close();
   lock();
@@ -75,7 +84,7 @@ provide(contextKey, { book, today, record, inventory, go, focus, voidEntry, comm
 <template>
   <Gate v-if="!vault" :loading :error @open="open" />
   <template v-else>
-    <Masthead :page :saving @manage="manage" @search="search" @lock="logout" />
+    <Masthead :page :saving :gem-status :syncing @manage="manage" @search="search" @lock="logout" />
     <main class="frame">
       <button v-if="warning" class="warning" role="alert" @click="manage">{{ warning }}</button>
       <KeepAlive include="Home"><component :is="views[page]" @manage="manage" /></KeepAlive>
@@ -89,6 +98,10 @@ provide(contextKey, { book, today, record, inventory, go, focus, voidEntry, comm
       :session
       :remote="cloud"
       :replace
+      :syncing
+      :sync-warning
+      @pause="pauseSync"
+      @retry="retry"
       @cloud="cloud = $event"
       @close="close"
       @lock="logout"

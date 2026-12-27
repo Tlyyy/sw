@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { Cloud, Database, LockKeyhole, Search } from "lucide-vue-next";
+import { Cloud, CloudUpload, CloudAlert, Database, LockKeyhole, Search } from "lucide-vue-next";
 import { useBook, type Page } from "../context";
 import { pages, link } from "./navigation";
 import { local } from "./useSession";
 
-defineProps<{ page: Page; saving: boolean }>();
+defineProps<{ page: Page; saving: boolean; gemStatus: string; syncing: boolean }>();
 defineEmits<{ search: []; manage: []; lock: [] }>();
 const { go } = useBook();
 </script>
@@ -26,9 +26,9 @@ const { go } = useBook();
         <button class="search" aria-label="快速查找" title="快速查找 (Ctrl K)" @click="$emit('search')">
           <Search :size="17" /><span>搜索...</span><kbd>Ctrl K</kbd>
         </button>
-        <button class="manage" aria-label="数据与备份" title="数据与备份" @click="$emit('manage')">
-          <component :is="local ? Database : Cloud" :size="19" /><span>{{
-            saving ? "保存中" : "数据与备份"
+        <button class="manage" aria-label="数据与备份" :title="gemStatus || '数据与备份'" @click="$emit('manage')">
+          <component :is="local ? Database : gemStatus ? syncing ? CloudUpload : CloudAlert : Cloud" :size="19" /><span>{{
+            saving ? "保存中" : gemStatus || "数据与备份"
           }}</span>
         </button>
         <button

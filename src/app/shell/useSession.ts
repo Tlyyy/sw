@@ -2,11 +2,15 @@ import { computed, onMounted, onBeforeUnmount, ref, shallowRef } from "vue";
 import { blankBook, shanghai, voidMovement, type Book } from "../model";
 import { openVault, openVerifiedBook, type Revision, type Vault } from "../storage/vault";
 import { identity, unlock, type CloudCopy } from "../storage/cloud";
+import { pendingGems } from "../storage/gemSync";
+import { useGemSync } from "../storage/useGemSync";
 
-// Never connect a development or test workspace to the production account.
-export const local =
-  (import.meta.env.DEV || import.meta.env.MODE === "test") &&
-  ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname);
+// The sandbox stays separate. A deliberate switch opens the locked cloud
+// workspace in its own vault. Tests never opt in through a URL.
+const loopback = ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname);
+export const canSwitch = loopback && import.meta.env.DEV && import.meta.env.MODE === "development";
+const linked = canSwitch && new URLSearchParams(location.search).get("cloud") === "1";
+export const local = loopback && (import.meta.env.DEV || import.meta.env.MODE === "test") && !linked;
 
 const emptyRevision = (): Revision => ({ id: 0, label: "", at: "", book: blankBook() });
 const gameDate = () => shanghai().slice(0, 10);
@@ -26,10 +30,12 @@ export function useSession() {
   const notice = ref("");
   const day = ref(gameDate());
   const today = computed(() => day.value);
+  const gems = useGemSync({ vault, revision, cloud, session, saving, toast });
   const warning = computed(
     () =>
       error.value ||
-      (cloud.value && identity(cloud.value.record) !== revision.value.remote
+      gems.warning.value ||
+      (!gems.active.value && cloud.value && identity(cloud.value.record) !== revision.value.remote
         ? "本机和云端版本不同，点击核对账本。"
         : ""),
   );
@@ -61,6 +67,7 @@ export function useSession() {
       cloud.value = auth?.copy;
       session.value = auth?.key;
       vault.value = db;
+      if (auth) void gems.sync(auth.copy);
     } catch (e) {
       db?.close();
       error.value = readable(e);
@@ -69,6 +76,8 @@ export function useSession() {
     }
   }
   function lock() {
+    gems.reset();
+    clearTimeout(timer);
     session.value = undefined;
     cloud.value = undefined;
     vault.value?.close();
@@ -76,13 +85,15 @@ export function useSession() {
     revision.value = emptyRevision();
     error.value = notice.value = "";
   }
-  async function replace(label: string, value: Book, remote?: string) {
+  async function replace(label: string, value: Book, remote?: string, queued?: string[]) {
     if (!vault.value || saving.value) return false;
     saving.value = true;
     error.value = "";
     try {
-      revision.value = await vault.value.save(revision.value.id, label, value, remote);
-      toast(label + "，已保存");
+      revision.value = await vault.value.save(revision.value.id, label, value, remote, queued);
+      if (!queued) gems.reset();
+      if (queued?.length) gems.schedule();
+      toast(queued?.length ? "已保存到本机，宝石待同步" : label + "，已保存");
       return true;
     } catch (e) {
       error.value = readable(e);
@@ -93,6 +104,7 @@ export function useSession() {
     }
   }
   async function commit(label: string, mutate: (draft: Book) => void) {
+    await gems.beforeEdit();
     if (saving.value) return false;
     const copy = structuredClone(book.value);
     try {
@@ -101,7 +113,10 @@ export function useSession() {
       window.alert(readable(e));
       return false;
     }
-    return replace(label, copy, revision.value.remote);
+    const queued = session.value
+      ? pendingGems(book.value, copy, revision.value.pendingGems)
+      : undefined;
+    return replace(label, copy, revision.value.remote, queued);
   }
   async function voidEntry(id: string) {
     const e = book.value.entries.find((row) => row.id === id);
@@ -122,6 +137,7 @@ export function useSession() {
     window.removeEventListener("focus", updateDay);
     clearTimeout(timer);
     clearInterval(clock);
+    session.value = undefined;
     vault.value?.close();
   });
   return {
@@ -132,6 +148,14 @@ export function useSession() {
     error,
     warning,
     saving,
+    gemStatus: gems.status,
+    syncing: gems.active,
+    syncWarning: gems.warning,
+    pauseSync: gems.pause,
+    retrySync() {
+      gems.reset();
+      gems.schedule(0);
+    },
     loading,
     notice,
     open,

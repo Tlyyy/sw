@@ -108,6 +108,14 @@ describe("authenticated cloud handoff with an in-memory server", async () => {
     expect(database.transact).not.toHaveBeenCalled();
     expect(authenticated).toBe(false);
   });
+  it("does not send a prepared write after the local session changed", async () => {
+    const copy = await fetchCopy(key);
+    await expect(publishCopy(key, identity(row), copy.book, async () => {
+      throw new Error("账本已锁定");
+    })).rejects.toThrow("账本已锁定");
+    expect(database.transact).not.toHaveBeenCalled();
+    expect(authenticated).toBe(false);
+  });
   it("does not acknowledge queued or unverified writes", async () => {
     const copy = await fetchCopy(key);
     database.transact.mockResolvedValueOnce({ status: "enqueued" });

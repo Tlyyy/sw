@@ -31,7 +31,7 @@ export async function unlock(password: string) {
 
 // A read or import never writes to the server. Re-check the authenticated
 // record immediately before publishing, then require a fresh server read.
-async function writeCopy(key: CryptoKey, base: string, book: Book) {
+async function writeCopy(key: CryptoKey, base: string, book: Book, beforeWrite?: () => Promise<void>) {
   const { getSyncDatabase, resetSyncDatabase } = await import("../../sync/instant");
   const db = getSyncDatabase();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -52,6 +52,7 @@ async function writeCopy(key: CryptoKey, base: string, book: Book) {
     const payload = await pack(book);
     const encrypted = await encryptWorkspace(key, payload, metadata);
     if (encrypted.ciphertext.length > 5000000) throw new Error("超过远端容量，请先导出本机备份");
+    await beforeWrite?.();
     const ack = await Promise.race([
       db.transact(
         db.tx.workspaces[instantWorkspaceId]
@@ -70,8 +71,8 @@ async function writeCopy(key: CryptoKey, base: string, book: Book) {
   }
 }
 
-export async function publishCopy(key: CryptoKey, base: string, book: Book) {
-  const { metadata, digest } = await writeCopy(key, base, book);
+export async function publishCopy(key: CryptoKey, base: string, book: Book, beforeWrite?: () => Promise<void>) {
+  const { metadata, digest } = await writeCopy(key, base, book, beforeWrite);
   const confirmed = await fetchCopy(key);
   if (
     confirmed.record.revision !== metadata.revision ||

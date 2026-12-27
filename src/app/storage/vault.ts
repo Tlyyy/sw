@@ -7,8 +7,10 @@ export interface Revision {
   at: string;
   book: Book;
   remote?: string;
+  // Stored atomically with the local edit, never exported or sent to the cloud.
+  pendingGems?: string[];
 }
-type Detail = Omit<Revision, "book" | "remote">;
+type Detail = Pick<Revision, "id" | "label" | "at">;
 const conflict = "另一个窗口已保存了新版本。请保留输入，刷新后核对再保存。";
 
 function open(name: string) {
@@ -54,10 +56,11 @@ export async function openVault(name = "wanxiang-books-v3") {
     }
     return { ...row, book: validateBook(row.book) };
   }
-  async function save(base: number, label: string, value: Book, remote?: string) {
+  async function save(base: number, label: string, value: Book, remote?: string, pendingGems?: string[]) {
     const book = validateBook(JSON.parse(JSON.stringify(value)));
     const detail = { id: base + 1, label, at: new Date().toISOString() };
     const next: Revision = { ...detail, book, remote };
+    if (pendingGems?.length) next.pendingGems = [...pendingGems];
     return new Promise<Revision>((resolve, reject) => {
       const tx = db.transaction(["versions", "index"], "readwrite");
       const store = tx.objectStore("versions");

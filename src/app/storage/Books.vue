@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { onBeforeUnmount, ref, watch } from "vue";
 import {
   ArchiveRestore,
   Cloud,
@@ -12,12 +12,14 @@ import {
 } from "lucide-vue-next";
 import Modal from "../ui/Modal.vue";
 import { counts } from "./backup";
+import { canSwitch, local } from "../shell/useSession";
 import { useBackups, type BackupContext } from "./useBackups";
 import type { CloudCopy } from "./cloud";
 
-const props = defineProps<BackupContext>();
-const emit = defineEmits<{ close: []; cloud: [copy: CloudCopy]; lock: [] }>();
+const props = defineProps<BackupContext & { syncing: boolean; syncWarning: string }>();
+const emit = defineEmits<{ close: []; cloud: [copy: CloudCopy]; lock: []; retry: []; pause: [value: boolean] }>();
 const file = ref<HTMLInputElement>();
+const hash = location.hash;
 const {
   stage,
   title,
@@ -48,6 +50,9 @@ const {
   () => emit("close"),
   (copy) => emit("cloud", copy),
 );
+// Keep automatic updates running on the overview, but freeze the reviewed versions.
+watch(() => working.value || stage.value.view !== "main", (busy) => emit("pause", busy), { flush: "sync" });
+onBeforeUnmount(() => emit("pause", false));
 const formatTime = new Intl.DateTimeFormat("zh-CN", {
   timeZone: "Asia/Shanghai",
   dateStyle: "medium",
@@ -58,7 +63,7 @@ const formatTime = new Intl.DateTimeFormat("zh-CN", {
 
 <template>
   <Modal :title="title" :width="stage.view === 'decrypt' ? 460 : 624" @close="cancel">
-    <fieldset class="books" :disabled="working">
+    <fieldset class="books" :disabled="working || syncing">
       <template v-if="stage.view === 'main'">
         <section class="summary">
           <h3><Database :size="18" />本机版本 {{ revision.id }}</h3>
@@ -71,18 +76,29 @@ const formatTime = new Intl.DateTimeFormat("zh-CN", {
           <small>导出文件未加密，请妥善保管。</small>
         </section>
 
+        <section v-if="local && canSwitch">
+          <h3><Cloud :size="18" />宝石自动同步</h3>
+          <p>解锁云端账本后自动同步宝石。当前本机账本单独保留。</p>
+          <div class="actions"><a class="btn" :href="'?cloud=1' + hash">打开云端账本</a></div>
+        </section>
         <section v-if="session">
           <h3><Cloud :size="18" />云端账本</h3>
           <template v-if="remote">
             <p>版本 {{ remote.record.revision }} · {{ counts(remote.book) }}</p>
-            <p v-if="conflict" class="warning">版本冲突，同步将覆盖云端账本。</p>
-            <p v-else>本机更改需手动同步。</p>
+            <p v-if="syncing">正在核对云端宝石…</p>
+            <p v-else-if="syncWarning" class="warning">{{ syncWarning }}</p>
+            <p v-else-if="revision.pendingGems?.length">有 {{ revision.pendingGems.length }} 条宝石记录待同步</p>
+            <p v-else>宝石自动同步，其他记录手动同步。</p>
+            <p v-if="conflict" class="warning">版本不同，请先核对。整本同步会覆盖云端账本。</p>
           </template>
           <div class="actions">
+            <button v-if="syncWarning || revision.pendingGems?.length" class="btn" @click="emit('retry')">
+              重试宝石同步
+            </button>
             <button v-if="remote" class="btn" @click="previewCloud(remote)">预览云端记录</button>
             <button class="btn" @click="refresh">重新读取</button>
             <button v-if="revision.id && remote" class="btn" @click="show({ view: 'sync', target: remote })">
-              {{ conflict ? "保留本机并核对同步" : "同步到云端" }}
+              {{ conflict ? "保留本机并核对同步" : "整本同步到云端" }}
             </button>
           </div>
         </section>

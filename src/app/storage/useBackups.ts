@@ -1,4 +1,4 @@
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { deriveRootKey } from "../../sync/crypto";
 import { pack, seal, sealedRecord, unseal, unpack, type SealedRecord } from "./backup";
 import { fetchCopy, identity, publishCopy, type CloudCopy } from "./cloud";
@@ -91,6 +91,9 @@ export function useBackups(props: BackupContext, close: () => void, onCloud: (co
     });
   }
   onMounted(() => run(list));
+  watch(() => props.revision.id, () => {
+    if (!working.value) void run(list);
+  });
   onBeforeUnmount(clearPassword);
 
   function backup() {
