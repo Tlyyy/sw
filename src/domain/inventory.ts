@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { InventoryExportPayload, InventorySnapshot } from "./types";
+import type { InventorySnapshot } from "./types";
 
 export function isDateKey(value: string) {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
@@ -10,35 +10,28 @@ export function isDateKey(value: string) {
 }
 
 const count = z.number().finite().int().nonnegative();
-const legacyBalance = z.object({
-  dedicatedEggs: count,
-  regularEggs: count,
-  silverWan: z.number().finite().nonnegative(),
-}).strict();
+const balance = z
+  .object({
+    dedicatedEggs: count,
+    regularEggs: count,
+    silverWan: z.number().finite().nonnegative(),
+    innerShardCount: count.nullable(),
+  })
+  .strict();
 
-function snapshotSchema<T extends z.ZodTypeAny>(balance: T) {
-  return z.object({
-    effectiveDate: z.string().refine(isDateKey, "effectiveDate must be a real YYYY-MM-DD date"),
-    recordedAt: z.string().refine((value) => Number.isFinite(Date.parse(value)), "recordedAt must be a valid timestamp"),
-    accounts: z.object({ FC: balance, LG1: balance, PT: balance, LG2: balance, MYT: balance }).strict(),
-  }).strict();
-}
+const snapshots = z.array(
+  z
+    .object({
+      effectiveDate: z.string().refine(isDateKey, "请填写有效盘点日期"),
+      recordedAt: z.string().refine((value) => Number.isFinite(Date.parse(value)), "请填写有效盘点时间"),
+      accounts: z.object({ FC: balance, LG1: balance, PT: balance, LG2: balance, MYT: balance }).strict(),
+    })
+    .strict(),
+);
 
-// Version 1 never recorded fragments. Only that version may omit the field.
-const v1Snapshot = snapshotSchema(legacyBalance.transform((value) => ({ ...value, innerShardCount: null })));
-const v2Snapshot = snapshotSchema(legacyBalance.extend({ innerShardCount: count.nullable() }));
-const inventoryExport = z.discriminatedUnion("version", [
-  z.object({ version: z.literal(1), snapshots: z.array(v1Snapshot) }).strict(),
-  z.object({ version: z.literal(2), snapshots: z.array(v2Snapshot) }).strict(),
-]);
-
-/** Keep the last record in file order for each business date, then sort by that date. */
-export function parseInventoryExport(value: unknown): InventoryExportPayload {
-  const { snapshots } = inventoryExport.parse(typeof value === "string" ? JSON.parse(value) : value);
-  const byDate = new Map<string, InventorySnapshot>();
-  for (const row of snapshots) byDate.set(row.effectiveDate, row);
-  return {
-    version: 2,
-    snapshots: [...byDate.values()].sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate)),
-  };
+export function parseSnapshots(value: unknown): InventorySnapshot[] {
+  const rows = snapshots.parse(value);
+  if (rows.length !== new Set(rows.map((row) => row.effectiveDate)).size)
+    throw new Error("同一天有多份库存记录");
+  return rows.sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
 }

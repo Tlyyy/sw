@@ -1,0 +1,158 @@
+.goals .plan-heading,
+.goals .plan-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+}
+.goals .plan-heading {
+  justify-content: space-between;
+}
+.goals .plan-row {
+  color: var(--label);
+}
+.goals .plan-row b {
+  color: var(--ink);
+}
+.goals .plan-row button {
+  margin-left: auto;
+}
+.goals .plan-scroll {
+  overflow-x: auto;
+  margin-top: 13px;
+}
+.goals .plan-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  color: var(--ink);
+  font-size: 14px;
+}
+.goals .plan-table :is(td, th) {
+  padding: 8px 13px;
+  text-align: left;
+}
+.goals .plan-table th {
+  background: var(--wash);
+  font-size: 13px;
+  white-space: nowrap;
+  color: var(--label);
+  border: none;
+}
+.goals .plan-table th:first-child {
+  border-radius: 6px 0 0 6px;
+}
+.goals .plan-table th:last-child {
+  border-radius: 0 6px 6px 0;
+}
+.goals .plan-table :is(th, td):last-child,
+.goals .plan-table .num {
+  text-align: right;
+}
+.goals .interactive tbody tr {
+  cursor: pointer;
+}
+.goals .interactive tbody tr:hover td {
+  background: var(--wash);
+}
+.goals .interactive tbody tr.chosen td {
+  background: var(--soft);
+}
+.goals .interactive td:first-child button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+}
+.goals .interactive .chosen strong {
+  color: var(--accent);
+}
+.goals .plan-link {
+  display: inline-flex;
+  min-height: 32px;
+  align-items: center;
+  color: var(--accent);
+  font-weight: 550;
+  white-space: nowrap;
+}
+.goals .plan-link:hover:not(:disabled) {
+  text-decoration: underline;
+}
+.goals .panel small,
+.goals .compact {
+  color: var(--muted);
+  font-size: 13px;
+  font-family: var(--font-display);
+  font-weight: 400;
+}
+.goals .compact {
+  display: none;
+}
+@media (min-width: 1081px) {
+  .goals .panel {
+    padding-block: clamp(9px, 3.5dvh - 26px, 22px);
+  }
+  .goals .beast-grid > .panel,
+  .goals > section.panel:not(.workspace) {
+    display: flex;
+    flex-direction: column;
+  }
+  .goals .plan-scroll {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    flex: auto;
+    margin-top: 0.65rem;
+  }
+  .goals .plan-table {
+    height: 100%;
+    font-size: 1rem;
+  }
+  .goals .plan-table th {
+    height: 2.45rem;
+    padding-block: 4px;
+  }
+  .goals .plan-table th,
+  .goals .panel small {
+    font-size: calc(1rem - 1px);
+  }
+  .goals .plan-table td {
+    padding-block: 0.15rem;
+  }
+  .goals .plan-table td > button {
+    min-height: 2rem;
+    vertical-align: middle;
+  }
+  .goals .plan-table .portrait {
+    min-width: 2rem;
+  }
+}
+@container goals (max-width: 960px) {
+  .goals .plan-table :is(td, th) {
+    padding-inline: 8px;
+  }
+}
+@container goals (max-width: 810px) {
+  .goals .wide {
+    display: none;
+  }
+  .goals .compact {
+    display: block;
+  }
+}
+@container goals (max-width: 610px) {
+  .goals .plan-row,
+  .goals .plan-table {
+    font-size: 13px;
+  }
+  .goals .plan-row {
+    gap: 5px 12px;
+  }
+  .goals .plan-table :is(td, th) {
+    padding: 6px;
+  }
+  .goals .plan-link {
+    min-height: 36px;
+  }
+  .goals .panel small,
+  .goals .compact {
+    font-size: 12px;
+  }
+}

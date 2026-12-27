@@ -17,7 +17,7 @@ export interface GemMarketOcrResult {
   engine: "template";
 }
 
-export interface GemMarketOcrProgress {
+interface GemMarketOcrProgress {
   progress: number;
   label: string;
 }

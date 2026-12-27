@@ -13,7 +13,7 @@ export interface WorkspaceCryptoMetadata {
   updatedAt: number;
 }
 
-export interface EncryptedWorkspace {
+interface EncryptedWorkspace {
   iv: string;
   ciphertext: string;
 }

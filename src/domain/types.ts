@@ -1,6 +1,5 @@
 export const accountIds = ["FC", "LG1", "PT", "LG2", "MYT"] as const;
 export type AccountId = (typeof accountIds)[number];
-export type AccountScope = AccountId | "ALL";
 export type StatValue = [string, string];
 
 export interface Account {
@@ -131,7 +130,7 @@ export interface InventoryBalance {
   dedicatedEggs: number;
   regularEggs: number;
   silverWan: number;
-  /** Null only while a legacy snapshot is waiting for a real dated value. */
+  /** Null means no observation was recorded for this resource. */
   innerShardCount: number | null;
 }
 
@@ -144,54 +143,6 @@ export interface InventorySnapshot {
   effectiveDate: string;
   recordedAt: string;
   accounts: Record<AccountId, InventoryBalance>;
-}
-
-export interface InventorySnapshotInput {
-  effectiveDate: string;
-  recordedAt?: string;
-  accounts: Record<AccountId, InventoryBalance>;
-}
-
-export interface InventoryAccountDelta {
-  accountId: AccountId;
-  fromEffectiveDate: string;
-  toEffectiveDate: string;
-  intervalDays: number;
-  dedicatedEggs: number;
-  regularEggs: number;
-  silverWan: number;
-  innerShardCount: number | null;
-}
-
-export interface InventoryExportPayload {
-  version: 2;
-  snapshots: InventorySnapshot[];
-}
-
-/** Immutable facts captured when a planned task is marked complete. */
-export interface TaskCompletionRecord {
-  taskId: string;
-  completedOn: string;
-  recordedAt: string;
-  accountId: AccountId;
-  typeLabel: string;
-  actionLabel: string;
-  taskKind: string;
-  resourceKind: "silver" | "eggs" | "innerShards";
-  resourceAmount: number;
-  /** Only direct silver consumption is added back when deriving gross harvest. */
-  silverSpentWan: number;
-}
-
-/** Silver spent outside a task, entered manually for weekly reconciliation. */
-export interface SilverExpenseRecord {
-  id: string;
-  effectiveDate: string;
-  recordedAt: string;
-  /** Missing only on records created before expenses were assigned to accounts. */
-  accountId?: AccountId;
-  amountWan: number;
-  note: string;
 }
 
 export interface BeastConfig {

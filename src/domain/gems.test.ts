@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { catalog } from "../data/catalog";
 import { formatGemLevel, gemPlanTargetLevels, marketItems } from "./gems";
-import { blankBook } from "../v3/model";
-import { plan } from "../v3/goals/engine";
+import { blankBook } from "../app/model";
+import { plan } from "../app/goals/engine";
 
 describe("gem planning", () => {
   it("exposes every planning target from the canonical upgrade chain", () => {
@@ -10,7 +10,7 @@ describe("gem planning", () => {
     expect(levels).toContain("9★★");
     expect(levels).toContain("12★★★");
     expect(levels).toContain("13★★★");
-    expect(levels).toContain("14★★★★★");
+    expect(levels.slice(-2)).toEqual(["14★★★★★", "15"]);
     expect(levels.length).toBeGreaterThan(10);
     expect(formatGemLevel("14★★")).toBe("14 段★★");
   });

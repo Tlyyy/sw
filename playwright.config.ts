@@ -4,7 +4,7 @@ const port = process.env.PLAYWRIGHT_PORT ?? "4669";
 const baseURL = `http://127.0.0.1:${port}`;
 
 export default defineConfig({
-  testDir: "./e2e/v3",
+  testDir: "./e2e/workspace",
   fullyParallel: false,
   reporter: "list",
   use: {

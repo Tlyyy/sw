@@ -16,5 +16,5 @@
     "noEmit": true,
     "types": ["vite/client"]
   },
-  "include": ["src/v3/**/*.ts", "src/v3/**/*.vue", "src/data/**/*.ts", "src/sync/**/*.ts"]
+  "include": ["src/**/*.ts", "src/**/*.vue"]
 }

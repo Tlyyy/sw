@@ -1,0 +1,40 @@
+import { describe, expect, it } from "vitest";
+import { entryTime, inventoryDraft, movementDraft, movements } from "./draft";
+import { parseEntries } from "../../persistence/state";
+const date = "2025-01-01",
+  at = date + "T05:30:00.189Z";
+describe("盘点与流水", () => {
+  it("更正库存不改变截止毫秒，也不会直接写入原余额", () => {
+    const original = { effectiveDate: date, recordedAt: at, accounts: inventoryDraft() };
+    const copy = inventoryDraft(original);
+    copy.FC.silverWan = 10;
+    expect(original.accounts.FC.silverWan).toBe(0);
+    expect(entryTime(date, "13:30:00", "2025-01-02", true, original)).toBe(at);
+    expect(entryTime(date, "13:30", "2025-01-02", true, original)).toBe(at);
+    expect(() => entryTime(date, "25:00", "2025-01-02", true)).toThrow("有效时间");
+    expect(entryTime(date, "", "2025-01-02", true)).toBe(date + "T15:59:59.000Z");
+  });
+  it("拒绝空白、负数、小数物品和同账号转账", () => {
+    const draft = movementDraft("PT");
+    expect(() => movements(draft, date, at)).toThrow("至少");
+    draft.resource.silverWan = -1;
+    expect(() => movements(draft, date, at)).toThrow("数量");
+    draft.resource.silverWan = 2.55;
+    draft.resource.regularEggs = 0.5;
+    expect(() => movements(draft, date, at)).toThrow("数量");
+    draft.type = "transfer";
+    draft.resource.regularEggs = 1;
+    draft.destination = "PT";
+    expect(() => movements(draft, date, at)).toThrow("不同");
+  });
+  it("转账组一次创建，可通过保存校验并保留转出、转入双方", () => {
+    const draft = movementDraft("MYT");
+    draft.type = "transfer";
+    draft.destination = "LG1";
+    draft.resource.silverWan = 12.33;
+    const rows = parseEntries(movements(draft, date, at));
+    expect(rows).toHaveLength(2);
+    expect(rows[0].groupId).toBe(rows[1].groupId);
+    expect(rows.find((r) => r.accountId === "LG1")?.legs[0].kind).toBe("transfer-in");
+  });
+});

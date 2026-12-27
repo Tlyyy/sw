@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
-const dist = resolve(root, "dist-v3");
+const dist = resolve(root, "build");
 const catalog = JSON.parse(readFileSync(resolve(root, "src/data/generated/catalog.json"), "utf8"));
 const problems = [];
 const runtimeAssets = new Set([
